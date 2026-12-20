@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <title>PrivacyInspector</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --border: #e2e5ea;
+      --text: #1d2330;
+      --muted: #6b7385;
+      --accent: #4a5bdc;
+      --chip-bg: #e8ebfd;
+      --chip-text: #2f3ca8;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #15171c;
+        --panel: #1d2027;
+        --border: #2e323c;
+        --text: #e6e8ee;
+        --muted: #8f96a8;
+        --accent: #8593ff;
+        --chip-bg: #2b3160;
+        --chip-text: #c9cffd;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    header {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    #summary {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    main {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr auto;
+      gap: 16px;
+      padding: 16px 20px 20px;
+    }
+
+    section {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    textarea,
+    #output {
+      flex: 1;
+      min-height: 0;
+      margin: 0;
+      padding: 12px;
+      overflow: auto;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: 13px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    textarea {
+      resize: none;
+      outline: none;
+    }
+
+    #output:empty::before {
+      content: "Redacted text appears here.";
+      color: var(--muted);
+    }
+
+    .ph {
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--chip-bg);
+      color: var(--chip-text);
+    }
+
+    button {
+      padding: 3px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+      font-size: 12px;
+      text-transform: none;
+      letter-spacing: 0;
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: var(--accent);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    #table-wrap {
+      grid-column: 1 / -1;
+      max-height: 220px;
+    }
+
+    #table-scroll {
+      overflow: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th,
+    td {
+      padding: 6px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 500;
+      position: sticky;
+      top: 0;
+      background: var(--panel);
+    }
+
+    td.mono {
+      font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    }
+
+    #empty {
+      padding: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>PrivacyInspector</h1>
+    <span id="summary">Nothing detected yet</span>
+  </header>
+  <main>
+    <section>
+      <div class="bar">Original</div>
+      <textarea id="input" spellcheck="false"
+        placeholder="Paste or type text with emails, phones, cards, IBANs, INN, SNILS, passports, SSNs…"
+        autofocus></textarea>
+    </section>
+    <section>
+      <div class="bar">Redacted <button id="copy" disabled>Copy</button></div>
+      <div id="output"></div>
+    </section>
+    <section id="table-wrap">
+      <div class="bar">Detected</div>
+      <div id="table-scroll">
+        <table id="table" hidden>
+          <thead>
+            <tr>
+              <th>Placeholder</th>
+              <th>Type</th>
+              <th>Value</th>
+              <th>Variants</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div id="empty">No sensitive data found.</div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const input = document.getElementById("input");
+    const output = document.getElementById("output");
+    const copy = document.getElementById("copy");
+    const summary = document.getElementById("summary");
+    const table = document.getElementById("table");
+    const tbody = table.querySelector("tbody");
+    const empty = document.getElementById("empty");
+
+    let redacted = "";
+    let seq = 0;
+    let timer = null;
+
+    const escape = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+    async function update() {
+      const id = ++seq;
+      const result = await window.pywebview.api.redact(input.value);
+      if (id !== seq) return;
+
+      redacted = result.text;
+      output.innerHTML = escape(redacted).replace(/&lt;[A-Z]+(?:_[A-Z]+)*_\d+&gt;/g, m => `<span class="ph">${m}</span>`);
+      copy.disabled = !redacted;
+
+      const entities = result.entities;
+      const counts = {};
+      entities.forEach(e => counts[e.type] = (counts[e.type] || 0) + 1);
+      summary.textContent = entities.length
+        ? Object.entries(counts).map(([t, n]) => `${t} ${n}`).join(" · ")
+        : "Nothing detected yet";
+
+      tbody.innerHTML = entities.map(e => `
+      <tr>
+        <td class="mono"><span class="ph">${escape(e.placeholder)}</span></td>
+        <td>${escape(e.type)}</td>
+        <td class="mono">${escape(e.value)}</td>
+        <td>${e.variants.length}</td>
+      </tr>`).join("");
+      table.hidden = !entities.length;
+      empty.hidden = !!entities.length;
+    }
+
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(update, 120);
+    });
+
+    copy.addEventListener("click", () => {
+      const area = document.createElement("textarea");
+      area.value = redacted;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+      copy.textContent = "Copied";
+      setTimeout(() => copy.textContent = "Copy", 1200);
+    });
+
+    window.addEventListener("pywebviewready", update);
+  </script>
+</body>
+
+</html>
