@@ -6,10 +6,10 @@ from lxml import etree
 
 from engine import placeholders
 from engine.detect import ner, rules
-from engine.formats import docx, text
+from engine.formats import docx, pdf, text
 from engine.restore import restore
 
-FORMATS = {".txt": text, ".docx": docx}
+FORMATS = {".txt": text, ".docx": docx, ".pdf": pdf}
 
 
 def detect(value):

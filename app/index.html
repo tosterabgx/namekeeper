@@ -377,6 +377,17 @@
       box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
     }
 
+    .doc .pages {
+      padding: 16px 0;
+    }
+
+    .doc .pages img {
+      display: block;
+      width: min(calc(100% - 32px), 794px);
+      margin: 0 auto 16px;
+      box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+    }
+
     .work:not(.docx-mode) .doc,
     .work.docx-mode textarea,
     .work.docx-mode .output {
@@ -600,7 +611,7 @@
           <path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3" />
         </svg>
         <h2>Drop a document</h2>
-        <p>TXT or DOCX</p>
+        <p>TXT, DOCX or PDF</p>
         <div class="actions">
           <button class="primary open">Choose file…</button>
           <button class="link paste">or paste text</button>
@@ -647,7 +658,7 @@
           <path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3" />
         </svg>
         <h2>Drop the AI's response</h2>
-        <p>TXT or DOCX</p>
+        <p>TXT, DOCX or PDF</p>
         <div class="actions">
           <button class="primary open">Choose file…</button>
           <button class="link paste">or paste text</button>
@@ -804,6 +815,12 @@
     }
 
     async function renderDocx(container, base64) {
+      if (Array.isArray(base64)) {
+        const top = container.scrollTop;
+        container.innerHTML = `<div class="pages">${base64.map(page => `<img src="data:image/png;base64,${page}" alt="">`).join("")}</div>`;
+        container.scrollTop = top;
+        return;
+      }
       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
       const top = container.scrollTop;
       container.innerHTML = "";

@@ -2,6 +2,7 @@ lxml==6.2.1
 phonenumbers==9.0.45
 pymorphy3==2.0.6
 pymorphy3-dicts-ru==2.4.417150.4580142
+PyMuPDF==1.28.2
 pywebview==6.2.1; sys_platform == "win32"
 pywebview[gtk]==6.2.1; sys_platform == "linux"
 spacy==3.8.21

@@ -11,12 +11,15 @@ from webview.dom import DOMEventHandler
 from engine import mapping
 from engine.detect import ner
 from engine.edits import apply, split
-from engine.formats import text
+from engine.formats import pdf, text
 from engine.pipeline import FORMATS, extract, redact_edits, redact_file, restore_file
 from engine.restore import restore
 
-DOCUMENT_TYPES = ("Documents (*.txt;*.docx)",)
+DOCUMENT_TYPES = ("Documents (*.txt;*.docx;*.pdf)",)
 MAP_TYPES = ("Maps (*.json)",)
+PLACEHOLDER_MARK = (0.91, 0.92, 0.99)
+RESTORED_MARK = (0.89, 0.96, 0.91)
+UNRESOLVED_MARK = (0.99, 0.93, 0.85)
 DATA_DIR = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
 MAPS_DIR = Path(DATA_DIR) / "PrivacyInspector" / "maps"
 
@@ -45,9 +48,9 @@ class Api:
                 return None
             path = paths[0]
         if Path(path).suffix.lower() not in FORMATS:
-            return {"error": f"{Path(path).name} is not a .txt or .docx file"}
+            return {"error": f"{Path(path).name} is not a .txt, .docx or .pdf file"}
         self._sources[kind] = path
-        return {"text": extract(path), "docx": Path(path).suffix.lower() == ".docx"}
+        return {"text": extract(path), "docx": Path(path).suffix.lower() != ".txt"}
 
     def render(self, kind):
         src = self._sources[kind]
@@ -62,8 +65,18 @@ class Api:
                 "values": [x["value"] for x in self._mapping["entities"]],
                 **self._map_info(),
             }
-        result["original"] = base64.b64encode(Path(src).read_bytes()).decode()
-        result["result"] = base64.b64encode(buffer.getvalue()).decode()
+        original = Path(src).read_bytes()
+        if Path(src).suffix.lower() != ".pdf":
+            result["original"] = base64.b64encode(original).decode()
+            result["result"] = base64.b64encode(buffer.getvalue()).decode()
+            return result
+        tokens = [x["placeholder"] for x in self._mapping["entities"]]
+        if kind == "redact":
+            result["original"] = pdf.preview(original, [])
+            result["result"] = pdf.preview(buffer.getvalue(), [(tokens, PLACEHOLDER_MARK)])
+        else:
+            result["original"] = pdf.preview(original, [(tokens, PLACEHOLDER_MARK)])
+            result["result"] = pdf.preview(buffer.getvalue(), [(result["values"], RESTORED_MARK), (result["unresolved"], UNRESOLVED_MARK)])
         return result
 
     def close_file(self, kind):
