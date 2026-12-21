@@ -1,15 +1,23 @@
+import base64
+import io
+import json
+import os
+from datetime import datetime
 from pathlib import Path
 
 import webview
+from webview.dom import DOMEventHandler
 
 from engine import mapping
 from engine.edits import apply, split
 from engine.formats import text
-from engine.pipeline import extract, redact_edits, redact_file, restore_file
+from engine.pipeline import FORMATS, extract, redact_edits, redact_file, restore_file
 from engine.restore import restore
 
 DOCUMENT_TYPES = ("Documents (*.txt;*.docx)",)
 MAP_TYPES = ("Maps (*.json)",)
+DATA_DIR = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+MAPS_DIR = Path(DATA_DIR) / "PrivacyInspector" / "maps"
 
 
 class Api:
@@ -24,25 +32,60 @@ class Api:
         return {"text": apply(value, edits), "entities": self._mapping["entities"]}
 
     def restore(self, value):
+        src = self._sources["restore"]
+        self._pick_map(value, Path(src).name if src else None)
         edits, unresolved = restore(value, self._mapping)
-        return {"parts": split(value, edits), "unresolved": unresolved, "known": len(self._mapping["entities"])}
+        return {"parts": split(value, edits), "unresolved": unresolved, **self._map_info()}
 
-    def open_file(self, kind):
-        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=DOCUMENT_TYPES)
-        if not paths:
-            return None
-        self._sources[kind] = paths[0]
-        return {"name": Path(paths[0]).name, "text": extract(paths[0])}
+    def open_file(self, kind, path=None):
+        if path is None:
+            paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=DOCUMENT_TYPES)
+            if not paths:
+                return None
+            path = paths[0]
+        if Path(path).suffix.lower() not in FORMATS:
+            return {"error": f"{Path(path).name} is not a .txt or .docx file"}
+        self._sources[kind] = path
+        return {"text": extract(path), "docx": Path(path).suffix.lower() == ".docx"}
+
+    def render(self, kind):
+        src = self._sources[kind]
+        buffer = io.BytesIO()
+        if kind == "redact":
+            self._mapping = mapping.new()
+            result = {"leaks": redact_file(src, buffer, self._mapping), "entities": self._mapping["entities"]}
+        else:
+            self._pick_map(extract(src), Path(src).name)
+            result = {
+                "unresolved": restore_file(src, buffer, self._mapping),
+                "values": [x["value"] for x in self._mapping["entities"]],
+                **self._map_info(),
+            }
+        result["original"] = base64.b64encode(Path(src).read_bytes()).decode()
+        result["result"] = base64.b64encode(buffer.getvalue()).decode()
+        return result
 
     def close_file(self, kind):
         self._sources[kind] = None
 
-    def load_map(self):
-        paths = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=MAP_TYPES)
-        if not paths:
-            return None
-        self._mapping = mapping.load(paths[0])
-        return {"name": Path(paths[0]).name, "count": len(self._mapping["entities"])}
+    def load_map(self, path=None):
+        if path is None:
+            paths = self._window.create_file_dialog(
+                webview.FileDialog.OPEN,
+                directory=str(MAPS_DIR) if MAPS_DIR.is_dir() else "",
+                file_types=MAP_TYPES,
+            )
+            if not paths:
+                return None
+            path = paths[0]
+        try:
+            loaded = mapping.load(path)
+            count = len(loaded["entities"])
+        except (ValueError, KeyError, TypeError):
+            return {"error": f"{Path(path).name} is not a PrivacyInspector map"}
+        loaded.setdefault("document", Path(path).name)
+        self._mapping = loaded
+        return {"count": count}
 
     def save_redacted(self, value):
         src = self._sources["redact"]
@@ -57,9 +100,10 @@ class Api:
             text.write(dst, apply(value, redact_edits(value, self._mapping)))
             leaks = []
 
-        map_path = Path(dst).with_name(f"{Path(src or dst).stem}.map.json")
-        mapping.save(map_path, self._mapping)
-        return {"output": dst, "map": str(map_path), "leaks": leaks, "entities": self._mapping["entities"]}
+        self._mapping["document"] = Path(dst).name
+        MAPS_DIR.mkdir(parents=True, exist_ok=True)
+        mapping.save(MAPS_DIR / f"{Path(src or dst).stem}-{datetime.now():%Y%m%d-%H%M%S}.map.json", self._mapping)
+        return {"output": dst, "leaks": leaks, "entities": self._mapping["entities"]}
 
     def save_restored(self, value):
         src = self._sources["restore"]
@@ -73,6 +117,34 @@ class Api:
             edits, unresolved = restore(value, self._mapping)
             text.write(dst, apply(value, edits))
         return {"output": dst, "unresolved": unresolved}
+
+    def _map_info(self):
+        return {"known": len(self._mapping["entities"]), "map": self._mapping.get("document")}
+
+    def _pick_map(self, value, name=None):
+        def score(candidate):
+            edits, _ = restore(value, candidate)
+            return (name is not None and candidate.get("document") == name, sum(kind == "restored" for *_, kind in edits))
+
+        best = score(self._mapping)
+        if best[0] or not MAPS_DIR.is_dir() or (name is None and not restore(value, self._mapping)[1]):
+            return
+        for path in sorted(MAPS_DIR.glob("*.map.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                candidate = mapping.load(path)
+                result = score(candidate)
+            except (ValueError, KeyError, TypeError):
+                continue
+            if result > best:
+                best, self._mapping = result, candidate
+
+    def _listen_for_drops(self):
+        self._window.dom.document.events.drop += DOMEventHandler(self._dropped, prevent_default=True)
+
+    def _dropped(self, event):
+        paths = [f["pywebviewFullPath"] for f in event["dataTransfer"].get("files", []) if "pywebviewFullPath" in f]
+        if paths:
+            self._window.evaluate_js(f"fileDropped({json.dumps(paths[0])})")
 
     def _ask_save(self, src, suffix):
         name = f"{Path(src).stem}.{suffix}{Path(src).suffix}" if src else f"{suffix}.txt"
@@ -90,4 +162,5 @@ if __name__ == "__main__":
     api = Api()
     url = (Path(__file__).parent / "index.html").resolve().as_uri()
     api._window = webview.create_window("PrivacyInspector", url=url, js_api=api, width=1200, height=760, min_size=(800, 500))
+    api._window.events.loaded += api._listen_for_drops
     webview.start()

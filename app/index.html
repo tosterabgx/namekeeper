@@ -4,14 +4,19 @@
 <head>
   <meta charset="utf-8">
   <title>PrivacyInspector</title>
+  <script src="vendor/jszip.min.js"></script>
+  <script src="vendor/docx-preview.min.js"></script>
   <style>
     :root {
       --bg: #f6f7f9;
       --panel: #ffffff;
+      --sunken: #eceef2;
       --border: #e2e5ea;
       --text: #1d2330;
       --muted: #6b7385;
       --accent: #4a5bdc;
+      --accent-text: #ffffff;
+      --accent-soft: #eef0fd;
       --chip-bg: #e8ebfd;
       --chip-text: #2f3ca8;
       --ok-bg: #e3f4e8;
@@ -24,10 +29,13 @@
       :root {
         --bg: #15171c;
         --panel: #1d2027;
+        --sunken: #111317;
         --border: #2e323c;
         --text: #e6e8ee;
         --muted: #8f96a8;
         --accent: #8593ff;
+        --accent-text: #11131a;
+        --accent-soft: #232842;
         --chip-bg: #2b3160;
         --chip-text: #c9cffd;
         --ok-bg: #1d3a28;
@@ -56,91 +64,270 @@
       flex-direction: column;
       background: var(--bg);
       color: var(--text);
-      font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
 
-    header {
+    body > header {
       display: flex;
       align-items: center;
-      gap: 16px;
-      padding: 10px 20px;
-      border-bottom: 1px solid var(--border);
+      padding: 16px 28px;
     }
 
-    header h1 {
+    body > header h1 {
+      width: 180px;
       margin: 0;
-      font-size: 16px;
+      font-size: 18px;
       font-weight: 600;
     }
 
     nav {
       display: flex;
       gap: 2px;
-      padding: 2px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--bg);
+      margin: 0 auto;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--border);
     }
 
     nav button {
-      padding: 4px 14px;
+      padding: 8px 28px;
       border: 0;
+      border-radius: 9px;
+      font-size: 16px;
       background: transparent;
       color: var(--muted);
-      font-size: 13px;
+      font-weight: 500;
+    }
+
+    nav button:hover {
+      color: var(--text);
     }
 
     nav button.active {
       background: var(--panel);
       color: var(--text);
-      box-shadow: 0 0 0 1px var(--border);
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
     }
 
-    #summary {
-      margin-left: auto;
+    body > header .balance {
+      width: 180px;
+    }
+
+    button {
+      padding: 9px 20px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: var(--accent);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+      border-color: var(--border);
+    }
+
+    button.primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 500;
+    }
+
+    button.primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+
+    button.link {
+      padding: 2px 4px;
+      border: 0;
+      background: none;
+      color: var(--accent);
+    }
+
+    button.link:hover {
+      text-decoration: underline;
+    }
+
+    .view {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .start {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 24px;
+    }
+
+    .drop {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: min(760px, 100%);
+      padding: 80px 40px;
+      border: 2px dashed var(--border);
+      border-radius: 16px;
+      background: var(--panel);
+      text-align: center;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    body.dragging .drop {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .drop svg {
+      width: 60px;
+      height: 60px;
+      margin-bottom: 10px;
+      color: var(--accent);
+    }
+
+    .drop h2 {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 600;
+    }
+
+    .drop p {
+      margin: 0 0 18px;
       color: var(--muted);
-      font-size: 13px;
+      font-size: 16px;
     }
 
-    #summary .warn {
+    .drop .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .drop .primary {
+      padding: 12px 28px;
+      font-size: 17px;
+    }
+
+    .map-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      color: var(--muted);
+      font-size: 15px;
+      white-space: nowrap;
+    }
+
+    .map-status .label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .map-status .dot {
+      flex-shrink: 0;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--ok-text);
+    }
+
+    .map-status.missing .dot {
+      background: var(--warn-text);
+    }
+
+    .work {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 4px 28px 20px;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .toolbar .spacer {
+      flex: 1;
+    }
+
+    .toolbar > button {
+      flex-shrink: 0;
+    }
+
+    .status {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    .warn {
       color: var(--warn-text);
     }
 
-    main {
+    .banner {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 10px 10px 18px;
+      border-radius: 12px;
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      font-size: 15px;
+    }
+
+    .banner.warn {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+    }
+
+    .banner .text {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .banner button {
+      flex-shrink: 0;
+    }
+
+    .panes {
       flex: 1;
       min-height: 0;
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      grid-template-rows: 1fr auto;
-      gap: 16px;
-      padding: 16px 20px 20px;
+      gap: 12px;
     }
 
-    #restore-view {
-      grid-template-rows: 1fr;
-    }
-
-    section {
+    .panes > section {
       display: flex;
       flex-direction: column;
       min-width: 0;
       min-height: 0;
-      background: var(--panel);
+      overflow: hidden;
       border: 1px solid var(--border);
-      border-radius: 8px;
-    }
-
-    .bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      border-radius: 12px;
+      background: var(--panel);
     }
 
     textarea,
@@ -148,12 +335,12 @@
       flex: 1;
       min-height: 0;
       margin: 0;
-      padding: 12px;
+      padding: 18px;
       overflow: auto;
       border: 0;
       background: transparent;
       color: inherit;
-      font: 13px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
+      font: 15px/1.65 ui-monospace, "Cascadia Mono", Consolas, monospace;
       white-space: pre-wrap;
       word-break: break-word;
     }
@@ -163,9 +350,37 @@
       outline: none;
     }
 
+    textarea[readonly] {
+      color: var(--muted);
+    }
+
     .output:empty::before {
       content: attr(data-empty);
       color: var(--muted);
+      font-family: system-ui, sans-serif;
+    }
+
+    .doc {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      background: var(--sunken);
+    }
+
+    .doc .docx-wrapper {
+      padding: 16px 0;
+      background: transparent;
+    }
+
+    .doc .docx-wrapper > section.docx {
+      margin-bottom: 16px;
+      box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+    }
+
+    .work:not(.docx-mode) .doc,
+    .work.docx-mode textarea,
+    .work.docx-mode .output {
+      display: none;
     }
 
     .ph,
@@ -173,6 +388,12 @@
     .unresolved {
       padding: 1px 4px;
       border-radius: 4px;
+    }
+
+    .doc .ph,
+    .doc .restored,
+    .doc .unresolved {
+      padding: 0 2px;
     }
 
     .ph {
@@ -190,131 +411,173 @@
       color: var(--warn-text);
     }
 
-    button {
-      padding: 3px 10px;
+    .doc .ph {
+      background: #e8ebfd;
+      color: #2f3ca8;
+    }
+
+    .doc .restored {
+      background: #e3f4e8;
+      color: #1f6b3a;
+    }
+
+    .doc .unresolved {
+      background: #fdeed9;
+      color: #8a4a07;
+    }
+
+    details {
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 12px;
       background: var(--panel);
-      color: var(--text);
-      font: inherit;
-      font-size: 12px;
-      text-transform: none;
-      letter-spacing: 0;
+    }
+
+    details summary {
+      padding: 12px 18px;
+      color: var(--muted);
+      font-size: 15px;
       cursor: pointer;
+      user-select: none;
     }
 
-    button:hover {
-      border-color: var(--accent);
-    }
-
-    nav button:hover {
-      color: var(--text);
-    }
-
-    button:disabled {
-      opacity: 0.5;
-      cursor: default;
-    }
-
-    #table-wrap {
-      grid-column: 1 / -1;
+    details .scroll {
       max-height: 220px;
-    }
-
-    #table-scroll {
       overflow: auto;
+      border-top: 1px solid var(--border);
     }
 
-    table {
+    details table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 13px;
+      font-size: 15px;
     }
 
-    th,
-    td {
-      padding: 6px 12px;
+    details th,
+    details td {
+      padding: 8px 18px;
       text-align: left;
       border-bottom: 1px solid var(--border);
     }
 
-    th {
-      color: var(--muted);
-      font-weight: 500;
+    details th {
       position: sticky;
       top: 0;
       background: var(--panel);
+      color: var(--muted);
+      font-weight: 500;
     }
 
     td.mono {
       font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
     }
 
-    #empty {
-      padding: 12px;
-      color: var(--muted);
+    body > footer {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
+      padding: 14px 28px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
     }
 
-    .bar {
-      gap: 12px;
-      overflow: hidden;
-      white-space: nowrap;
-    }
-
-    .bar button {
-      flex-shrink: 0;
-    }
-
-    .actions {
+    .steps {
+      grid-column: 2;
       display: flex;
       align-items: center;
-      gap: 6px;
-      min-width: 0;
+      gap: 14px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      color: var(--muted);
+      font-size: 16px;
     }
 
-    .file {
-      display: inline-flex;
+    .steps li {
+      display: flex;
       align-items: center;
-      gap: 4px;
-      min-width: 90px;
-      max-width: 260px;
-      padding: 1px 2px 1px 8px;
-      border-radius: 6px;
-      background: var(--chip-bg);
-      color: var(--chip-text);
-      font-weight: 500;
-      text-transform: none;
-      letter-spacing: 0;
+      gap: 10px;
     }
 
-    .file .name {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    .steps li + li::before {
+      content: "";
+      width: 64px;
+      height: 1px;
+      margin-right: 4px;
+      background: var(--border);
     }
 
-    .file button {
-      padding: 0 6px;
-      border: 0;
-      background: transparent;
-      color: inherit;
+    .steps .num {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--border);
       font-size: 14px;
-      line-height: 1.2;
+      font-weight: 600;
     }
 
-    .map-name {
-      flex-shrink: 10;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      color: var(--muted);
+    .steps li.current {
+      color: var(--text);
       font-weight: 500;
-      text-transform: none;
-      letter-spacing: 0;
     }
 
-    textarea[readonly] {
-      color: var(--muted);
+    .steps li.current .num {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+
+    .steps li.back {
+      cursor: pointer;
+    }
+
+    .steps li.back:hover {
+      color: var(--accent);
+    }
+
+    .footer-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    .footer-actions .primary {
+      padding: 11px 36px;
+      font-size: 17px;
+    }
+
+    .steps li.done .num {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+    }
+
+    #overlay {
+      position: fixed;
+      inset: 10px;
+      display: grid;
+      place-items: center;
+      border: 2px dashed var(--accent);
+      border-radius: 16px;
+      background: var(--accent-soft);
+      opacity: 0.95;
+      color: var(--accent);
+      font-size: 22px;
+      font-weight: 600;
+      pointer-events: none;
+    }
+
+    #toast {
+      position: fixed;
+      left: 50%;
+      bottom: 92px;
+      transform: translateX(-50%);
+      padding: 10px 20px;
+      border-radius: 10px;
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      font-size: 15px;
+      box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
     }
   </style>
 </head>
@@ -326,254 +589,483 @@
       <button data-view="redact" class="active">Redact</button>
       <button data-view="restore">Restore</button>
     </nav>
-    <span id="summary"></span>
+    <span class="balance"></span>
   </header>
 
-  <main id="redact-view">
-    <section>
-      <div class="bar">Original
+  <main class="view" id="redact">
+    <div class="start">
+      <div class="drop">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3" />
+        </svg>
+        <h2>Drop a document</h2>
+        <p>TXT or DOCX</p>
         <div class="actions">
-          <span class="file" id="redact-file" hidden><span class="name"></span><button title="Close file">×</button></span>
-          <button id="open-redact">Open file…</button>
+          <button class="primary open">Choose file…</button>
+          <button class="link paste">or paste text</button>
         </div>
       </div>
-      <textarea id="input" spellcheck="false"
-        placeholder="Paste or type text with emails, phones, cards, IBANs, INN, SNILS, passports, SSNs…"
-        autofocus></textarea>
-    </section>
-    <section>
-      <div class="bar">Redacted
-        <div class="actions">
-          <button id="save-redacted" disabled>Save…</button>
-          <button id="copy-redacted" disabled>Copy</button>
+    </div>
+
+    <div class="work" hidden>
+      <div class="banner" hidden></div>
+      <div class="panes">
+        <section>
+          <textarea class="source" spellcheck="false" placeholder="Paste text here"></textarea>
+          <div class="doc before"></div>
+        </section>
+        <section>
+          <div class="output"></div>
+          <div class="doc after"></div>
+        </section>
+      </div>
+      <details hidden>
+        <summary></summary>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Placeholder</th>
+                <th>Type</th>
+                <th>Value</th>
+                <th>Spellings</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
         </div>
-      </div>
-      <div id="output" class="output" data-empty="Redacted text appears here."></div>
-    </section>
-    <section id="table-wrap">
-      <div class="bar">Detected</div>
-      <div id="table-scroll">
-        <table id="table" hidden>
-          <thead>
-            <tr>
-              <th>Placeholder</th>
-              <th>Type</th>
-              <th>Value</th>
-              <th>Variants</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-        <div id="empty">No sensitive data found.</div>
-      </div>
-    </section>
+      </details>
+    </div>
   </main>
 
-  <main id="restore-view" hidden>
-    <section>
-      <div class="bar">AI response
+  <main class="view" id="restore" hidden>
+    <div class="start">
+      <div class="drop">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3" />
+        </svg>
+        <h2>Drop the AI's response</h2>
+        <p>TXT or DOCX</p>
         <div class="actions">
-          <span class="map-name" id="map-name"></span>
-          <button id="load-map">Load map…</button>
-          <span class="file" id="restore-file" hidden><span class="name"></span><button title="Close file">×</button></span>
-          <button id="open-restore">Open file…</button>
+          <button class="primary open">Choose file…</button>
+          <button class="link paste">or paste text</button>
         </div>
       </div>
-      <textarea id="ai-input" spellcheck="false"
-        placeholder="Paste the AI's answer that contains placeholders like <EMAIL_1>…"></textarea>
-    </section>
-    <section>
-      <div class="bar">Restored
-        <div class="actions">
-          <button id="save-restored" disabled>Save…</button>
-          <button id="copy-restored" disabled>Copy</button>
-        </div>
+      <div class="map-status">
+        <span class="dot"></span><span class="label"></span>
+        <button class="link load-map">Choose map…</button>
       </div>
-      <div id="restored" class="output" data-empty="Restored text appears here."></div>
-    </section>
+    </div>
+
+    <div class="work" hidden>
+      <div class="toolbar">
+        <span class="map-status">
+          <span class="dot"></span><span class="label"></span>
+          <button class="link load-map">Change</button>
+        </span>
+        <span class="status"></span>
+      </div>
+      <div class="banner" hidden></div>
+      <div class="panes">
+        <section>
+          <textarea class="source" spellcheck="false" placeholder="Paste the AI's answer here"></textarea>
+          <div class="doc before"></div>
+        </section>
+        <section>
+          <div class="output"></div>
+          <div class="doc after"></div>
+        </section>
+      </div>
+    </div>
   </main>
+
+  <footer>
+    <ol class="steps">
+      <li><span class="num">1</span><span class="label"></span></li>
+      <li><span class="num">2</span>Review</li>
+      <li><span class="num">3</span>Save</li>
+    </ol>
+    <div class="footer-actions">
+      <button id="copy" hidden>Copy</button>
+      <button id="save" class="primary" hidden>Save</button>
+    </div>
+  </footer>
+
+  <div id="overlay" hidden></div>
+  <div id="toast" hidden></div>
 
   <script>
-    const $ = id => document.getElementById(id);
-    const input = $("input");
-    const output = $("output");
-    const aiInput = $("ai-input");
-    const restoredOut = $("restored");
-    const summary = $("summary");
-    const table = $("table");
-    const tbody = table.querySelector("tbody");
+    const api = () => window.pywebview.api;
+    const escape = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const escapeRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const basename = path => path.split(/[\\/]/).pop();
+    const PLACEHOLDER = /<[A-Z]+(?:_[A-Z]+)*_\d+>/g;
+    const UPLOAD_LABELS = { redact: "Upload document", restore: "Upload AI response" };
 
-    let view = "redact";
-    let redacted = "";
-    let restoredText = "";
-    let redactSummary = "";
-    let restoreSummary = "";
+    const views = {};
+    for (const kind of ["redact", "restore"]) {
+      const root = document.getElementById(kind);
+      const q = selector => root.querySelector(selector);
+      views[kind] = {
+        root,
+        start: q(".start"),
+        work: q(".work"),
+        source: q(".source"),
+        output: q(".output"),
+        before: q(".doc.before"),
+        after: q(".doc.after"),
+        status: q(".status"),
+        banner: q(".banner"),
+        result: "",
+        docx: false,
+        saved: false,
+      };
+    }
+
+    const copyButton = document.getElementById("copy");
+    const saveButton = document.getElementById("save");
+    let current = "redact";
     let seq = 0;
     let timer = null;
 
-    const escape = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    function updateSteps() {
+      const v = views[current];
+      const stage = !v.work.hidden ? (v.saved ? 3 : 1) : 0;
+      document.querySelector("body > footer .label").textContent = UPLOAD_LABELS[current];
+      document.querySelectorAll(".steps li").forEach((li, i) => {
+        li.classList.toggle("done", i < stage);
+        li.classList.toggle("current", i === stage);
+        li.querySelector(".num").textContent = i < stage ? "✓" : i + 1;
+      });
+      document.querySelector(".steps li").classList.toggle("back", stage > 0);
+      saveButton.hidden = v.work.hidden;
+      copyButton.hidden = v.work.hidden || v.docx;
+      saveButton.disabled = copyButton.disabled = !v.result;
+    }
 
-    function showSummary() {
-      summary.innerHTML = view === "redact" ? redactSummary : restoreSummary;
+    function showBanner(kind, html, warn = false, action = null) {
+      const { banner } = views[kind];
+      banner.innerHTML = `<span class="text">${html}</span>`;
+      banner.classList.toggle("warn", warn);
+      if (action) {
+        const button = document.createElement("button");
+        button.textContent = action.label;
+        button.addEventListener("click", action.run);
+        banner.appendChild(button);
+      }
+      banner.hidden = false;
+    }
+
+    function toast(text) {
+      const el = document.getElementById("toast");
+      el.textContent = text;
+      el.hidden = false;
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => el.hidden = true, 3500);
+    }
+
+    function setResult(kind, text) {
+      const v = views[kind];
+      v.result = text;
+      updateSteps();
+    }
+
+    function markText(container, pattern, className) {
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      for (const node of nodes) {
+        pattern.lastIndex = 0;
+        if (!pattern.test(node.data) || node.parentElement.closest(".ph, .restored, .unresolved")) continue;
+        const fragment = document.createDocumentFragment();
+        let pos = 0;
+        node.data.replace(pattern, (match, ...rest) => {
+          const offset = rest[rest.length - 2];
+          fragment.append(node.data.slice(pos, offset));
+          const span = document.createElement("span");
+          span.className = className;
+          span.textContent = match;
+          fragment.append(span);
+          pos = offset + match.length;
+        });
+        fragment.append(node.data.slice(pos));
+        node.replaceWith(fragment);
+      }
+    }
+
+    function fitPages(container) {
+      const wrapper = container.querySelector(".docx-wrapper");
+      if (!wrapper) return;
+      wrapper.style.zoom = 1;
+      const pageWidth = Math.max(...[...wrapper.children].map(page => page.offsetWidth));
+      wrapper.style.zoom = Math.min(1, (container.clientWidth - 32) / pageWidth);
+    }
+
+    async function renderDocx(container, base64) {
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+      const top = container.scrollTop;
+      container.innerHTML = "";
+      await docx.renderAsync(new Blob([bytes]), container, null, {
+        inWrapper: true,
+        ignoreLastRenderedPageBreak: true,
+        renderComments: false,
+      });
+      fitPages(container);
+      container.scrollTop = top;
+    }
+
+    async function renderRedact() {
+      const v = views.redact;
+      const result = await api().render("redact");
+      await Promise.all([renderDocx(v.before, result.original), renderDocx(v.after, result.result)]);
+      markText(v.after, PLACEHOLDER, "ph");
+      setResult("redact", "docx");
+      renderEntities(result.entities);
+      if (result.leaks.length) {
+        showBanner("redact", `Still in file: ${escape(result.leaks.join(", "))}`, true);
+      }
+    }
+
+    async function renderRestore() {
+      const v = views.restore;
+      const result = await api().render("restore");
+      await Promise.all([renderDocx(v.before, result.original), renderDocx(v.after, result.result)]);
+      markText(v.before, PLACEHOLDER, "ph");
+      const values = result.values.filter(Boolean).sort((a, b) => b.length - a.length).map(escapeRegex);
+      if (values.length) markText(v.after, new RegExp(values.join("|"), "g"), "restored");
+      markText(v.after, PLACEHOLDER, "unresolved");
+      setResult("restore", "docx");
+      updateMapStatus(result.known, result.map);
+      v.status.innerHTML = result.unresolved.length
+        ? `<span class="warn">not in map: ${escape(result.unresolved.join(", "))}</span>`
+        : "";
     }
 
     async function updateRedact() {
+      const v = views.redact;
+      if (v.docx) return renderRedact();
       const id = ++seq;
-      const result = await window.pywebview.api.redact(input.value);
+      const result = await api().redact(v.source.value);
       if (id !== seq) return;
 
-      redacted = result.text;
-      output.innerHTML = escape(redacted).replace(/&lt;[A-Z]+(?:_[A-Z]+)*_\d+&gt;/g, m => `<span class="ph">${m}</span>`);
-      $("copy-redacted").disabled = !redacted;
-      $("save-redacted").disabled = !redacted;
+      setResult("redact", result.text);
+      v.output.innerHTML = escape(result.text).replace(/&lt;[A-Z]+(?:_[A-Z]+)*_\d+&gt;/g, m => `<span class="ph">${m}</span>`);
       renderEntities(result.entities);
-      showSummary();
     }
 
     function renderEntities(entities) {
-      const counts = {};
-      entities.forEach(e => counts[e.type] = (counts[e.type] || 0) + 1);
-      redactSummary = entities.length
-        ? Object.entries(counts).map(([t, n]) => `${t} ${n}`).join(" · ")
-        : "Nothing detected yet";
-
-      tbody.innerHTML = entities.map(e => `
-      <tr>
-        <td class="mono"><span class="ph">${escape(e.placeholder)}</span></td>
-        <td>${escape(e.type)}</td>
-        <td class="mono">${escape(e.value)}</td>
-        <td>${e.variants.length}</td>
-      </tr>`).join("");
-      table.hidden = !entities.length;
-      $("empty").hidden = !!entities.length;
+      const v = views.redact;
+      const details = v.root.querySelector("details");
+      details.hidden = !entities.length;
+      details.querySelector("summary").textContent = `Hidden values (${entities.length})`;
+      details.querySelector("tbody").innerHTML = entities.map(e => `
+        <tr>
+          <td class="mono"><span class="ph">${escape(e.placeholder)}</span></td>
+          <td>${escape(e.type)}</td>
+          <td class="mono">${escape(e.value)}</td>
+          <td>${e.variants.length}</td>
+        </tr>`).join("");
     }
 
     async function updateRestore() {
+      const v = views.restore;
+      if (v.docx) return renderRestore();
       const id = ++seq;
-      const result = await window.pywebview.api.restore(aiInput.value);
+      const result = await api().restore(v.source.value);
       if (id !== seq) return;
 
-      restoredText = result.parts.map(([text]) => text).join("");
-      restoredOut.innerHTML = result.parts
+      setResult("restore", result.parts.map(([text]) => text).join(""));
+      v.output.innerHTML = result.parts
         .map(([text, kind]) => kind ? `<span class="${kind}">${escape(text)}</span>` : escape(text))
         .join("");
-      $("copy-restored").disabled = !restoredText;
-      $("save-restored").disabled = !restoredText;
-
-      const count = result.parts.filter(([, kind]) => kind === "restored").length;
-      if (!result.known) {
-        restoreSummary = `<span class="warn">Redact something first: there is no map yet</span>`;
-      } else if (result.unresolved.length) {
-        restoreSummary = `Restored ${count} · <span class="warn">Unresolved: ${escape(result.unresolved.join(", "))}</span>`;
-      } else {
-        restoreSummary = `Restored ${count}`;
-      }
-      showSummary();
+      updateMapStatus(result.known, result.map);
+      v.status.innerHTML = result.unresolved.length
+        ? `<span class="warn">not in map: ${escape(result.unresolved.join(", "))}</span>`
+        : "";
     }
 
-    function debounce(fn) {
-      clearTimeout(timer);
-      timer = setTimeout(fn, 120);
-    }
-
-    input.addEventListener("input", () => debounce(updateRedact));
-    aiInput.addEventListener("input", () => debounce(updateRestore));
-
-    document.querySelectorAll("nav button").forEach(button => {
-      button.addEventListener("click", () => {
-        view = button.dataset.view;
-        document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b === button));
-        $("redact-view").hidden = view !== "redact";
-        $("restore-view").hidden = view !== "restore";
-        showSummary();
-        if (view === "restore") {
-          updateRestore();
-          aiInput.focus();
-        } else {
-          input.focus();
-        }
+    function updateMapStatus(known, name) {
+      const label = name ? `Map for ${name} · ${known} values`
+        : known ? `Map from this session · ${known} values`
+          : "Map is picked automatically";
+      document.querySelectorAll("#restore .map-status").forEach(el => {
+        el.classList.toggle("missing", !known);
+        el.querySelector(".label").textContent = label;
+        el.title = label;
       });
+    }
+
+    const update = kind => kind === "redact" ? updateRedact() : updateRestore();
+
+    function showWork(kind, text, isDocx, editable) {
+      const v = views[kind];
+      v.docx = isDocx;
+      v.saved = false;
+      v.source.value = text;
+      v.source.readOnly = !editable;
+      v.output.innerHTML = "";
+      v.before.innerHTML = "";
+      v.after.innerHTML = "";
+      v.work.classList.toggle("docx-mode", isDocx);
+      v.banner.hidden = true;
+      v.start.hidden = true;
+      v.work.hidden = false;
+      if (!v.source.readOnly) v.source.focus();
+      updateSteps();
+      update(kind);
+    }
+
+    async function startOver(kind) {
+      await api().close_file(kind);
+      const v = views[kind];
+      v.docx = false;
+      v.saved = false;
+      v.source.value = "";
+      if (v.status) v.status.textContent = "";
+      setResult(kind, "");
+      v.work.hidden = true;
+      v.start.hidden = false;
+      v.root.querySelector("details")?.setAttribute("hidden", "");
+      updateSteps();
+    }
+
+    async function openFile(kind, path) {
+      const result = await api().open_file(kind, path ?? null);
+      if (!result) return;
+      if (result.error) return toast(result.error);
+      showWork(kind, result.text, result.docx, false);
+    }
+
+    async function loadMap(path) {
+      const result = await api().load_map(path ?? null);
+      if (!result) return;
+      if (result.error) return toast(result.error);
+      updateRestore();
+    }
+
+    function switchTo(kind) {
+      current = kind;
+      document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.view === kind));
+      for (const k in views) views[k].root.hidden = k !== kind;
+      updateSteps();
+      if (kind === "restore") updateRestore();
+      requestAnimationFrame(() => document.querySelectorAll(".doc").forEach(fitPages));
+    }
+
+    window.fileDropped = path => {
+      if (/\.json$/i.test(path)) {
+        switchTo("restore");
+        loadMap(path);
+      } else {
+        openFile(current, path);
+      }
+    };
+
+    function markSaved(kind) {
+      views[kind].saved = true;
+      updateSteps();
+    }
+
+    for (const [kind, v] of Object.entries(views)) {
+      v.root.querySelector(".open").addEventListener("click", () => openFile(kind));
+      v.root.querySelector(".paste").addEventListener("click", () => showWork(kind, "", false, true));
+      v.source.addEventListener("input", () => {
+        v.banner.hidden = true;
+        v.saved = false;
+        updateSteps();
+        clearTimeout(timer);
+        timer = setTimeout(() => update(kind), 120);
+      });
+      let leader = null;
+      let release = null;
+      for (const [from, to] of [[v.before, v.after], [v.after, v.before]]) {
+        from.addEventListener("scroll", () => {
+          if (leader && leader !== from) return;
+          leader = from;
+          clearTimeout(release);
+          release = setTimeout(() => leader = null, 150);
+          const range = from.scrollHeight - from.clientHeight;
+          if (range > 0) to.scrollTop = from.scrollTop / range * (to.scrollHeight - to.clientHeight);
+        });
+      }
+    }
+
+    document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => switchTo(b.dataset.view)));
+    document.querySelector(".steps li").addEventListener("click", e => {
+      if (e.currentTarget.classList.contains("back")) startOver(current);
+    });
+    document.querySelectorAll(".load-map").forEach(b => b.addEventListener("click", () => loadMap()));
+    window.addEventListener("resize", () => document.querySelectorAll(".doc").forEach(fitPages));
+    document.addEventListener("click", e => {
+      const link = e.target.closest(".doc a[href]");
+      if (link && !link.getAttribute("href").startsWith("#")) e.preventDefault();
     });
 
-    function copyText(button, text) {
+    copyButton.addEventListener("click", () => {
       const area = document.createElement("textarea");
-      area.value = text;
+      area.value = views[current].result;
       document.body.appendChild(area);
       area.select();
       document.execCommand("copy");
       area.remove();
-      button.textContent = "Copied";
-      setTimeout(() => button.textContent = "Copy", 1200);
-    }
+      copyButton.textContent = "Copied";
+      setTimeout(() => copyButton.textContent = "Copy", 1200);
+    });
 
-    $("copy-redacted").addEventListener("click", e => copyText(e.target, redacted));
-    $("copy-restored").addEventListener("click", e => copyText(e.target, restoredText));
+    saveButton.addEventListener("click", () => current === "redact" ? saveRedacted() : saveRestored());
 
-    const basename = path => path.split(/[\\/]/).pop();
-    const files = {
-      redact: { area: input, chip: $("redact-file"), open: $("open-redact"), update: updateRedact },
-      restore: { area: aiInput, chip: $("restore-file"), open: $("open-restore"), update: updateRestore },
-    };
-
-    async function openFile(kind) {
-      const result = await window.pywebview.api.open_file(kind);
-      if (!result) return;
-      const { area, chip, open, update } = files[kind];
-      area.value = result.text;
-      area.readOnly = true;
-      chip.querySelector(".name").textContent = result.name;
-      chip.title = result.name;
-      chip.hidden = false;
-      open.hidden = true;
-      update();
-    }
-
-    async function closeFile(kind) {
-      await window.pywebview.api.close_file(kind);
-      const { area, chip, open, update } = files[kind];
-      area.value = "";
-      area.readOnly = false;
-      chip.hidden = true;
-      open.hidden = false;
-      area.focus();
-      update();
-    }
-
-    for (const kind of ["redact", "restore"]) {
-      $(`open-${kind}`).addEventListener("click", () => openFile(kind));
-      files[kind].chip.querySelector("button").addEventListener("click", () => closeFile(kind));
-    }
-
-    $("save-redacted").addEventListener("click", async () => {
-      const result = await window.pywebview.api.save_redacted(input.value);
+    async function saveRedacted() {
+      const result = await api().save_redacted(views.redact.source.value);
       if (!result) return;
       renderEntities(result.entities);
-      redactSummary = `Saved ${escape(basename(result.output))} · map ${escape(basename(result.map))}`;
+      markSaved("redact");
       if (result.leaks.length) {
-        redactSummary += ` · <span class="warn">Still in file: ${escape(result.leaks.join(", "))}</span>`;
+        showBanner("redact", `Saved, but still in file: ${escape(result.leaks.join(", "))}`, true);
+      } else {
+        showBanner("redact", `Saved <b>${escape(basename(result.output))}</b>`,
+          false, { label: "Restore →", run: () => switchTo("restore") });
       }
-      $("map-name").textContent = `map: ${basename(result.map)}`;
-      showSummary();
-    });
+    }
 
-    $("save-restored").addEventListener("click", async () => {
-      const result = await window.pywebview.api.save_restored(aiInput.value);
+    async function saveRestored() {
+      const result = await api().save_restored(views.restore.source.value);
       if (!result) return;
-      restoreSummary = `Saved ${escape(basename(result.output))}`;
+      markSaved("restore");
       if (result.unresolved.length) {
-        restoreSummary += ` · <span class="warn">Unresolved: ${escape(result.unresolved.join(", "))}</span>`;
+        showBanner("restore", `Saved <b>${escape(basename(result.output))}</b>, left as is: ${escape(result.unresolved.join(", "))}`, true);
+      } else {
+        showBanner("restore", `Saved <b>${escape(basename(result.output))}</b>`);
       }
-      showSummary();
+    }
+
+    let depth = 0;
+    const overlay = document.getElementById("overlay");
+    document.addEventListener("dragenter", e => {
+      e.preventDefault();
+      if (depth++ === 0) {
+        document.body.classList.add("dragging");
+        overlay.textContent = "Drop to replace";
+        overlay.hidden = views[current].work.hidden;
+      }
+    });
+    document.addEventListener("dragleave", () => {
+      if (--depth === 0) {
+        document.body.classList.remove("dragging");
+        overlay.hidden = true;
+      }
+    });
+    document.addEventListener("dragover", e => e.preventDefault());
+    document.addEventListener("drop", e => {
+      e.preventDefault();
+      depth = 0;
+      document.body.classList.remove("dragging");
+      overlay.hidden = true;
     });
 
-    $("load-map").addEventListener("click", async () => {
-      const result = await window.pywebview.api.load_map();
-      if (!result) return;
-      $("map-name").textContent = `map: ${result.name}`;
-      updateRestore();
-    });
-
-    window.addEventListener("pywebviewready", updateRedact);
+    updateSteps();
+    window.addEventListener("pywebviewready", () => updateMapStatus(0));
   </script>
 </body>
 
