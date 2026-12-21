@@ -17,14 +17,33 @@ FONT_DIRS = [
     Path("/System/Library/Fonts/Supplemental"),
 ]
 FAMILIES = {
-    "serif": ("LiberationSerif", "times", "Regular", "bd", "i", "bi"),
-    "sans": ("LiberationSans", "arial", "Regular", "bd", "i", "bi"),
-    "mono": ("LiberationMono", "cour", "Regular", "bd", "i", "bi"),
+    "timesnewroman": ("times", "timesbd", "timesi", "timesbi", "LiberationSerif"),
+    "arial": ("arial", "arialbd", "ariali", "arialbi", "LiberationSans"),
+    "couriernew": ("cour", "courbd", "couri", "courbi", "LiberationMono"),
+    "calibri": ("calibri", "calibrib", "calibrii", "calibriz", "Carlito"),
+    "cambria": ("cambria", "cambriab", "cambriai", "cambriaz", "Caladea"),
 }
+GENERIC = {"serif": "timesnewroman", "sans": "arial", "mono": "couriernew"}
+STYLES = ("Regular", "Bold", "Italic", "BoldItalic")
 BASE14 = {"serif": "tiro", "sans": "helv", "mono": "cour"}
 METADATA = ("title", "author", "subject", "keywords", "creator", "producer", "creationDate", "modDate", "trapped")
 FREE_TEXT = ("title", "subject", "keywords")
 MIN_SCALE = 0.6
+CMAP = """/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo <</Registry(Adobe)/Ordering(UCS)/Supplement 0>> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+{}
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+"""
 MARGIN = 36
 
 
@@ -41,11 +60,14 @@ def _installed():
 
 @cache
 def _font(name, bold, italic, family):
-    liberation, windows, *_ = FAMILIES[family]
-    style = ["Regular", "Bold", "Italic", "BoldItalic"][bold + 2 * italic]
-    suffix = ["", "bd", "i", "bi"][bold + 2 * italic]
+    style = bold + 2 * italic
+    base = re.sub(r"(ps)?mt$", "", re.sub(r"[-,]?(bold|italic|oblique|regular)+(ps)?(mt)?$", "", name.lower()))
     installed = _installed()
-    for stem in (name, f"{name}-{style}", f"{liberation}-{style}", f"{windows}{suffix}"):
+    candidates = [name, f"{name}-{STYLES[style]}"]
+    for key in (base, GENERIC[family]):
+        if key in FAMILIES:
+            candidates += [FAMILIES[key][style], f"{FAMILIES[key][4]}-{STYLES[style]}"]
+    for stem in candidates:
         if stem.lower() in installed:
             return pymupdf.Font(fontfile=str(installed[stem.lower()]))
     return pymupdf.Font(BASE14[family])
@@ -54,13 +76,24 @@ def _font(name, bold, italic, family):
 def _font_for(span, text):
     name = re.sub(r"^[A-Z]{6}\+", "", span["font"])
     lower = name.lower()
-    family = "mono" if "mono" in lower or "cour" in lower else "serif" if "serif" in lower.replace("sans", "") or "times" in lower else "sans"
+    family = "mono" if "mono" in lower or "cour" in lower else "serif" if "serif" in lower.replace("sans", "") or "times" in lower or "cambria" in lower else "sans"
     bold = bool(span["flags"] & 16) or "bold" in lower
     italic = bool(span["flags"] & 2) or "italic" in lower or "oblique" in lower
     font = _font(name, bold, italic, family)
     if all(font.has_glyph(ord(c)) for c in text if not c.isspace()):
         return font
     return pymupdf.Font(BASE14[family])
+
+
+def _to_unicode(font):
+    glyphs = {}
+    for codepoint in font.valid_codepoints():
+        glyphs.setdefault(font.has_glyph(codepoint), codepoint)
+    glyphs.pop(0, None)
+    entries = [f"<{gid:04x}> <{chr(codepoint).encode('utf-16-be').hex()}>" for gid, codepoint in sorted(glyphs.items())]
+    return CMAP.format(
+        "\n".join(f"{len(chunk)} beginbfchar\n" + "\n".join(chunk) + "\nendbfchar" for chunk in (entries[i : i + 100] for i in range(0, len(entries), 100)))
+    ).encode()
 
 
 def _open(src):
@@ -103,7 +136,18 @@ def _pieces(chars, edits, start, end):
     return pieces
 
 
-def _rewrite_line(page, chars, edits, start, end):
+def _borders(page):
+    found = []
+    for drawing in page.get_drawings():
+        for item in drawing["items"]:
+            if item[0] == "l" and abs(item[1].x - item[2].x) < 1:
+                found.append((item[1].x, min(item[1].y, item[2].y), max(item[1].y, item[2].y)))
+            elif item[0] == "re" and item[1].width < 2:
+                found.append((item[1].x0, item[1].y0, item[1].y1))
+    return found
+
+
+def _rewrite_line(page, borders, chars, edits, start, end):
     cut = min(max(s, start) for s, e, *_ in edits if s < end and e > start)
     line = chars[start:end]
     top = min(c["bbox"][1] for c, _ in line)
@@ -121,22 +165,29 @@ def _rewrite_line(page, chars, edits, start, end):
         if old is not None:
             shift += width - old
         placed.append(((x, origin[1]), text, span, font))
-    limit = max(right, page.rect.x1 - MARGIN)
+    x = chars[cut][0]["bbox"][0]
+    limit = min([b[0] - 2 for b in borders if b[0] > x + 1 and b[1] <= bottom and b[2] >= top], default=page.rect.x1 - MARGIN)
+    limit = max(right, limit)
     left = placed[0][0][0]
     reach = max((p[0][0] + p[3].text_length(p[1], fontsize=p[2]["size"]) for p in placed if p[1]), default=left)
-    scale = max(MIN_SCALE, (limit - left) / (reach - left)) if reach > limit else 1
-    return placed, scale
+    scale = (limit - left) / (reach - left) if reach > limit else 1
+    return placed, pymupdf.Matrix(scale, min(1, scale / MIN_SCALE))
 
 
 def _draw(page, lines):
-    for placed, scale in lines:
+    for placed, matrix in lines:
         writers = {}
         for origin, text, span, font in placed:
             if text:
                 writers.setdefault(span["color"], pymupdf.TextWriter(page.rect)).append(origin, text, font=font, fontsize=span["size"])
-        morph = (pymupdf.Point(placed[0][0]), pymupdf.Matrix(scale, 1)) if scale != 1 else None
+        morph = (pymupdf.Point(placed[0][0]), matrix) if matrix.a != 1 else None
         for color, writer in writers.items():
             writer.write_text(page, color=pymupdf.sRGB_to_pdf(color), morph=morph)
+
+
+def images(path):
+    with _open(path) as doc:
+        return sum(len(page.get_images()) for page in doc)
 
 
 def extract(path):
@@ -146,19 +197,24 @@ def extract(path):
 
 def transform(src, dst, make_edits, redact=False):
     doc = _open(src)
+    existing = {f[0] for page in doc for f in page.get_fonts()}
+    used = {}
     for page in doc:
         lines = []
+        borders = None
         for text, chars in _blocks(page):
             edits = make_edits(text)
             if not edits:
                 continue
+            borders = _borders(page) if borders is None else borders
             breaks = [i for i, x in enumerate(chars) if x is None]
             for start, end in zip([0] + [b + 1 for b in breaks], breaks + [len(chars)]):
                 if any(s < end and e > start for s, e, *_ in edits):
-                    lines.append(_rewrite_line(page, chars, edits, start, end))
+                    lines.append(_rewrite_line(page, borders, chars, edits, start, end))
         if lines:
             page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
             _draw(page, lines)
+            used.update((font.name, font) for placed, _ in lines for *_, font in placed)
 
         for link in page.get_links():
             uri = link.get("uri")
@@ -192,6 +248,11 @@ def transform(src, dst, make_edits, redact=False):
     doc.set_metadata(metadata)
 
     doc.subset_fonts()
+    for xref in {f[0] for page in doc for f in page.get_fonts()} - existing:
+        font = used.get(re.sub(r"^[A-Z]{6}\+", "", doc.xref_get_key(xref, "BaseFont")[1].lstrip("/")))
+        kind, ref = doc.xref_get_key(xref, "ToUnicode")
+        if font and kind == "xref":
+            doc.update_stream(int(ref.split()[0]), _to_unicode(font))
     data = doc.tobytes(garbage=4, deflate=True, clean=True)
     doc.close()
     if hasattr(dst, "write"):

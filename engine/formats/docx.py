@@ -54,6 +54,11 @@ def _rewrite_paragraph(paragraph, make_edits):
             node.set(XML_SPACE, "preserve")
 
 
+def images(path):
+    with zipfile.ZipFile(path) as z:
+        return sum(name.startswith("word/media/") for name in z.namelist())
+
+
 def extract(path):
     with zipfile.ZipFile(path) as z:
         root = etree.fromstring(z.read("word/document.xml"), PARSER)

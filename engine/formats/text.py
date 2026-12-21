@@ -24,6 +24,10 @@ def write(path, text, encoding="utf-8"):
         Path(path).write_bytes(data)
 
 
+def images(path):
+    return 0
+
+
 def extract(path):
     return read(path)[0]
 

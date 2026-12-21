@@ -13,7 +13,7 @@ from engine import mapping
 from engine.detect import ner
 from engine.edits import apply, split
 from engine.formats import pdf, text
-from engine.pipeline import FORMATS, extract, redact_edits, redact_file, restore_file
+from engine.pipeline import FORMATS, extract, images, redact_edits, redact_file, restore_file
 from engine.restore import restore
 
 DOCUMENT_TYPES = ("Documents (*.txt;*.docx;*.pdf)",)
@@ -58,7 +58,7 @@ class Api:
         buffer = io.BytesIO()
         if kind == "redact":
             self._mapping = mapping.new()
-            result = {"leaks": redact_file(src, buffer, self._mapping), "entities": self._mapping["entities"]}
+            result = {"leaks": redact_file(src, buffer, self._mapping), "images": images(src), "entities": self._mapping["entities"]}
         else:
             self._pick_map(extract(src), Path(src).name)
             result = {
@@ -118,7 +118,7 @@ class Api:
         self._mapping["document"] = Path(dst).name
         MAPS_DIR.mkdir(parents=True, exist_ok=True)
         mapping.save(MAPS_DIR / f"{Path(dst).stem}-{datetime.now():%Y%m%d-%H%M%S}.map.json", self._mapping)
-        return {"output": dst, "leaks": leaks, "entities": self._mapping["entities"]}
+        return {"output": dst, "leaks": leaks, "images": images(src) if src else 0, "entities": self._mapping["entities"]}
 
     def save_restored(self, value):
         src = self._sources["restore"]

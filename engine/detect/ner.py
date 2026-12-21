@@ -2,21 +2,29 @@ import re
 from functools import cache
 
 import spacy
+from phonenumbers.geodata.locale import LOCALE_DATA
 
 from engine.detect.rules import MORPH, TITLES
 from engine.entities import Entity
+from engine.placeholders import WORDS, lemma
 
 MODELS = {"en": "en_core_web_sm", "ru": "ru_core_news_sm"}
 LABELS = {"PERSON": "PERSON", "PER": "PERSON", "GPE": "LOCATION", "LOC": "LOCATION", "FAC": "LOCATION"}
 UNUSED = ["tagger", "parser", "attribute_ruler", "lemmatizer", "morphologizer", "senter"]
 SEGMENTS = {"ru": re.compile(r"[А-Яа-яЁё][^A-Za-z\n]*"), "en": re.compile(r"[A-Za-z][^А-Яа-яЁё\n]*")}
 COUNTRIES = {
+    " ".join(lemma(word) for word in WORDS.findall(names[names[language][1:]] if names[language].startswith("*") else names[language]))
+    for names in LOCALE_DATA.values()
+    for language in ("aa", "ru")
+    if language in names
+} | {
     "россия", "российский федерация", "рф", "сша", "соединить штат америка", "ес", "европейский союз", "снг",
     "russia", "russian federation", "us", "usa", "u s", "united states", "america", "uk", "united kingdom", "eu", "european union",
 }
 NAME_TAGS = ("Name", "Surn", "Patr", "Geox")
 NOT_SURNAME = {"ADJF", "ADJS", "PRTF", "PRTS", "VERB", "INFN", "PREP", "CONJ", "PRCL", "NPRO", "ADVB", "NUMR"}
 WORD_BEFORE = re.compile(r"([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)[ \t]+$")
+NEXT_CAPITALIZED = re.compile(r"[ \t]+[A-Z][a-z]")
 WORD_AFTER = re.compile(r"^[ \t]+([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)")
 
 
@@ -28,10 +36,6 @@ def model(language):
 def load():
     for language in MODELS:
         model(language)
-
-
-def _lemmas(value):
-    return [MORPH.parse(word)[0].normal_form for word in re.findall(r"\w+", value.lower())]
 
 
 def detect(text):
@@ -55,11 +59,15 @@ def detect(text):
                         continue
                     start, end = words[0].idx, words[-1].idx + len(words[-1].text)
                     value = chunk[start:end]
-                    if len(value) < 2 or not any(c.isupper() for c in value):
+                    if len(value) < 2 or not any(c.isupper() for c in value) or any(c.isdigit() for c in value):
                         continue
-                    if type_ == "LOCATION" and " ".join(_lemmas(value)) in COUNTRIES:
+                    if type_ == "LOCATION" and " ".join(lemma(word) for word in WORDS.findall(value)) in COUNTRIES:
+                        continue
+                    if type_ == "LOCATION" and language == "en" and NEXT_CAPITALIZED.match(chunk[end:]):
                         continue
                     parts = re.findall(r"\w+", value)
+                    if len(parts) == 1 and value.isupper() and not any("Geox" in p.tag for p in MORPH.parse(parts[0])):
+                        continue
                     if language == "ru" and len(parts) == 1 and MORPH.word_is_known(parts[0]):
                         if not any(tag in p.tag for p in MORPH.parse(parts[0]) for tag in NAME_TAGS):
                             continue

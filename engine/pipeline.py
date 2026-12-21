@@ -34,6 +34,10 @@ def extract(path):
     return FORMATS[Path(path).suffix.lower()].extract(path)
 
 
+def images(path):
+    return FORMATS[Path(path).suffix.lower()].images(path)
+
+
 def segments(fmt, path):
     found = []
     fmt.transform(path, io.BytesIO(), lambda value: found.append(value) or [], redact=True)

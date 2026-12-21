@@ -840,9 +840,17 @@
       markText(v.after, PLACEHOLDER, "ph");
       setResult("redact", "docx");
       renderEntities(result.entities);
-      if (result.leaks.length) {
-        showBanner("redact", `Still in file: ${escape(result.leaks.join(", "))}`, true);
+      const warning = redactWarning(result);
+      if (warning) showBanner("redact", warning[0].toUpperCase() + warning.slice(1), true);
+    }
+
+    function redactWarning(result) {
+      const parts = [];
+      if (result.leaks.length) parts.push(`still in file: ${escape(result.leaks.join(", "))}`);
+      if (result.images) {
+        parts.push(`${result.images} ${result.images === 1 ? "picture isn't" : "pictures aren't"} checked, so text in stamps, signatures or scans stays visible`);
       }
+      return parts.join(". ");
     }
 
     async function renderRestore() {
@@ -1038,8 +1046,9 @@
       if (!result) return;
       renderEntities(result.entities);
       markSaved("redact");
-      if (result.leaks.length) {
-        showBanner("redact", `Saved, but still in file: ${escape(result.leaks.join(", "))}`, true);
+      const warning = redactWarning(result);
+      if (warning) {
+        showBanner("redact", `Saved, but ${warning}`, true);
       } else {
         showBanner("redact", `Saved <b>${escape(basename(result.output))}</b>`,
           false, { label: "Restore →", run: () => switchTo("restore") });

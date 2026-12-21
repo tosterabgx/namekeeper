@@ -61,7 +61,10 @@ def card_ok(s):
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 CARD_RE = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
 IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9 ]{11,40}")
-INN_RE = re.compile(r"\b(?:\d{12}|\d{10})\b")
+INN_RE = re.compile(r"(?<![\w.№#])(?<![\w.№#] )(?:\d{12}|\d{10})\b")
+CODE_BEFORE = re.compile(r"(?:\b(?:арт|артикул|art|код|code|sku)|[№#])\.?[ \t]*$", re.IGNORECASE)
+INN_LABEL_RE = re.compile(r"\b(?:ИНН|INN)\b[^\d\n]{0,30}?(?P<value>\d{12}|\d{10})\b")
+CITY_RE = re.compile(r"(?<!\d)(?<!\d )\b(?:[гГ]\.|гор\.|город)[ \t]*(?P<value>[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё][а-яё]+)*)")
 SNILS_RE = re.compile(r"\b(?:\d{3}-\d{3}-\d{3}[ -]\d{2}|\d{11})\b")
 PASSPORT_RU_RE = re.compile(r"\b\d{2} ?\d{2} \d{6}\b")
 SSN_RE = re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b")
@@ -73,7 +76,7 @@ ORG_RE = re.compile(
 POSTCODE_RE = re.compile(
     r"(?<![\d.,])\b(?P<value>\d{6})(?=,?\s*(?:г\.|гор\.|город|Россия|РФ|Российская|[А-ЯЁ][а-яё-]+\s+(?:обл|край|респ)))"
 )
-HOUSE = r"(?:,?\s*(?:д\.|дом)?\s*\d+[а-яА-Я]?(?:/\d+)?(?:,?\s*(?:корп\.|к\.|стр\.|кв\.|оф\.|пом\.)\s*\d+[а-я]?)*)?"
+HOUSE = r"(?:,?\s*(?:д\.|дом)?\s*\d+[а-яА-Я]?(?:/\d+)?(?:,?\s*(?:корп\.|к\.|стр\.|кв\.|квартира|оф\.|офис|пом\.|помещение|комн\.|каб\.|кабинет)\s*\d+[а-я]?)*)?"
 STREET_RU_RE = re.compile(
     r"\b(?:ул\.|улица|пр-т|пр-кт|просп\.|проспект|пр\.|пер\.|переулок|наб\.|набережная|б-р|бульвар|ш\.|шоссе|пл\.|площадь|проезд|мкр\.?|микрорайон)"
     r"\s*[А-ЯЁ0-9][\w-]*(?:\s+[А-ЯЁ][\w-]*)*" + HOUSE
@@ -112,7 +115,7 @@ def _phones(text):
         for m in phonenumbers.PhoneNumberMatcher(
             text, region, leniency=phonenumbers.Leniency.VALID
         ):
-            if region == "US" and m.raw_string.isdigit():
+            if region == "US" and m.raw_string.isdigit() or CODE_BEFORE.search(text[max(0, m.start - 12) : m.start]):
                 continue
             if (m.start, m.end) not in seen:
                 seen.add((m.start, m.end))
@@ -125,6 +128,7 @@ def detect(text):
         *_regex(text, CARD_RE, "CARD", card_ok),
         *_ibans(text),
         *_regex(text, INN_RE, "INN", inn_ok),
+        *_regex(text, INN_LABEL_RE, "INN", inn_ok),
         *_regex(text, SNILS_RE, "SNILS", snils_ok),
         *_regex(text, PASSPORT_RU_RE, "PASSPORT_RU"),
         *_regex(text, SSN_RE, "SSN"),
@@ -136,6 +140,7 @@ def detect(text):
         *_regex(text, STREET_RU_RE, "ADDRESS"),
         *_regex(text, STREET_RU_AFTER_RE, "ADDRESS"),
         *_regex(text, STREET_EN_RE, "ADDRESS"),
+        *_regex(text, CITY_RE, "LOCATION"),
         *_regex(text, SIGNATURE_RE, "PERSON", lambda s: MORPH.parse(s.split()[0])[0].normal_form not in TITLES),
         *_regex(text, SIGNATURE_AFTER_RE, "PERSON"),
     ]
