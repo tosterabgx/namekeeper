@@ -1,0 +1,45 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r requirements.txt pyinstaller
+
+      - name: Build
+        run: >
+          pyinstaller --noconfirm --windowed --name PrivacyInspector --paths .
+          --add-data "app/index.html;."
+          --add-data "app/vendor;vendor"
+          --collect-all spacy
+          --collect-all thinc
+          --collect-all en_core_web_sm
+          --collect-all ru_core_news_sm
+          --collect-all pymorphy3
+          --collect-all pymorphy3_dicts_ru
+          --collect-submodules engine
+          app/main.py
+
+      - name: Check the bundle has its data files
+        run: |
+          $internal = "dist/PrivacyInspector/_internal"
+          foreach ($path in "index.html", "vendor/docx-preview.min.js", "en_core_web_sm", "ru_core_news_sm", "pymorphy3_dicts_ru") {
+            if (-not (Test-Path "$internal/$path")) { throw "Missing $path in the bundle" }
+          }
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: PrivacyInspector-windows
+          path: dist/PrivacyInspector
