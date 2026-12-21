@@ -2,6 +2,7 @@ import re
 from bisect import bisect_left
 
 import phonenumbers
+import pymorphy3
 
 from engine.detect.rules import PHONE_REGIONS
 
@@ -14,7 +15,10 @@ PRIORITY = {
     "PASSPORT_RU": 1,
     "EMAIL": 2,
     "PHONE": 3,
+    "PERSON": 4,
+    "LOCATION": 4,
 }
+MORPH = pymorphy3.MorphAnalyzer()
 
 
 def resolve(entities):
@@ -39,6 +43,8 @@ def normalize(entity):
     value = entity.value
     if entity.type == "EMAIL":
         return value.lower()
+    if entity.type in ("PERSON", "LOCATION"):
+        return " ".join(MORPH.parse(word)[0].normal_form for word in re.findall(r"\w+", value.lower()))
     if entity.type != "PHONE":
         return re.sub(r"[^0-9A-Za-z]", "", value).upper()
 
@@ -73,6 +79,11 @@ def assign(entities, mapping):
     for e in entities:
         key = (e.type, normalize(e))
         entry = index.get(key)
+        if entry is None and e.type == "PERSON" and key[1]:
+            words = set(key[1].split())
+            fuller = [x for x in mapping["entities"] if x["type"] == "PERSON" and words < set(x["normalized"].split())]
+            if len(fuller) == 1:
+                entry = fuller[0]
         if entry is None:
             counters[e.type] = counters.get(e.type, 0) + 1
             entry = {

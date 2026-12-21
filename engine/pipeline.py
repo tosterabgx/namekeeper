@@ -2,7 +2,7 @@ import zipfile
 from pathlib import Path
 
 from engine import placeholders
-from engine.detect.rules import detect
+from engine.detect import ner, rules
 from engine.formats import docx, text
 from engine.restore import restore
 
@@ -10,7 +10,11 @@ FORMATS = {".txt": text, ".docx": docx}
 
 
 def redact_edits(value, mapping):
-    pairs = placeholders.assign(placeholders.resolve(detect(value)), mapping)
+    found = rules.detect(value)
+    masked = value
+    for e in found:
+        masked = masked[: e.start] + " " * (e.end - e.start) + masked[e.end :]
+    pairs = placeholders.assign(placeholders.resolve(found + ner.detect(masked)), mapping)
     return [(e.start, e.end, placeholder, "placeholder") for e, placeholder in pairs]
 
 

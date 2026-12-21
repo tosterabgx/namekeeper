@@ -9,6 +9,7 @@ import webview
 from webview.dom import DOMEventHandler
 
 from engine import mapping
+from engine.detect import ner
 from engine.edits import apply, split
 from engine.formats import text
 from engine.pipeline import FORMATS, extract, redact_edits, redact_file, restore_file
@@ -163,4 +164,4 @@ if __name__ == "__main__":
     url = (Path(__file__).parent / "index.html").resolve().as_uri()
     api._window = webview.create_window("PrivacyInspector", url=url, js_api=api, width=1200, height=760, min_size=(800, 500))
     api._window.events.loaded += api._listen_for_drops
-    webview.start()
+    webview.start(ner.load)
