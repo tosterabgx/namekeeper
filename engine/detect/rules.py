@@ -1,10 +1,13 @@
 import re
 
 import phonenumbers
+import pymorphy3
 
 from engine.entities import Entity
 
 PHONE_REGIONS = ("RU", "US")
+MORPH = pymorphy3.MorphAnalyzer()
+TITLES = {"директор", "руководитель", "господин", "госпожа", "гражданин", "гражданка", "уважаемый", "заявитель", "истец", "ответчик"}
 
 
 def iban_ok(s):
@@ -62,12 +65,34 @@ INN_RE = re.compile(r"\b(?:\d{12}|\d{10})\b")
 SNILS_RE = re.compile(r"\b(?:\d{3}-\d{3}-\d{3}[ -]\d{2}|\d{11})\b")
 PASSPORT_RU_RE = re.compile(r"\b\d{2} ?\d{2} \d{6}\b")
 SSN_RE = re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b")
+KPP_PAIR_RE = re.compile(r"\b\d{10}/(?P<value>\d{4}[\dA-Z]{2}\d{3})\b")
+KPP_LABEL_RE = re.compile(r"КПП[\s:№]*(?P<value>\d{4}[\dA-Z]{2}\d{3})\b")
+ORG_RE = re.compile(
+    r"\b(?:ООО|ОАО|ЗАО|ПАО|НАО|АО|НКО|АНО|ФГУП|ГУП|МУП|LLC|Ltd|Inc|GmbH)\.?\s*[«\"“„][^«»\"“”„\n]{1,80}[»\"”“]"
+)
+POSTCODE_RE = re.compile(
+    r"(?<![\d.,])\b(?P<value>\d{6})(?=,?\s*(?:г\.|гор\.|город|Россия|РФ|Российская|[А-ЯЁ][а-яё-]+\s+(?:обл|край|респ)))"
+)
+HOUSE = r"(?:,?\s*(?:д\.|дом)?\s*\d+[а-яА-Я]?(?:/\d+)?(?:,?\s*(?:корп\.|к\.|стр\.|кв\.|оф\.|пом\.)\s*\d+[а-я]?)*)?"
+STREET_RU_RE = re.compile(
+    r"\b(?:ул\.|улица|пр-т|пр-кт|просп\.|проспект|пр\.|пер\.|переулок|наб\.|набережная|б-р|бульвар|ш\.|шоссе|пл\.|площадь|проезд|мкр\.?|микрорайон)"
+    r"\s*[А-ЯЁ0-9][\w-]*(?:\s+[А-ЯЁ][\w-]*)*" + HOUSE
+)
+STREET_RU_AFTER_RE = re.compile(
+    r"\b[А-ЯЁ][а-яё-]+(?:ий|ый|ой|ая|ое|ья)\s+(?:пр-т|пр\.|просп\.|проспект|пер\.|переулок|б-р|бульвар|ш\.|шоссе|проезд|наб\.|пл\.)" + HOUSE
+)
+STREET_EN_RE = re.compile(
+    r"\b\d{1,5}[A-Za-z]?\s+(?:[A-Z][a-z]+\s+){1,3}(?:Street|St\.|Avenue|Ave\.|Road|Rd\.|Boulevard|Blvd\.|Lane|Ln\.|Drive|Dr\.|Court|Ct\.|Way|Place|Pl\.|Square|Sq\.)"
+)
+SIGNATURE_RE = re.compile(r"\b(?P<value>[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?[ \t]+[А-ЯЁ]\.[ \t]?[А-ЯЁ]\.)")
+SIGNATURE_AFTER_RE = re.compile(r"(?<!\w)[А-ЯЁ]\.[ \t]?[А-ЯЁ]\.[ \t]?[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?")
 
 
 def _regex(text, pattern, type_, validate=None):
+    group = "value" if "value" in pattern.groupindex else 0
     for m in pattern.finditer(text):
-        if validate is None or validate(m.group()):
-            yield Entity(m.start(), m.end(), type_, m.group())
+        if validate is None or validate(m.group(group)):
+            yield Entity(m.start(group), m.end(group), type_, m.group(group))
 
 
 def _ibans(text):
@@ -104,5 +129,14 @@ def detect(text):
         *_regex(text, PASSPORT_RU_RE, "PASSPORT_RU"),
         *_regex(text, SSN_RE, "SSN"),
         *_phones(text),
+        *_regex(text, KPP_PAIR_RE, "KPP"),
+        *_regex(text, KPP_LABEL_RE, "KPP"),
+        *_regex(text, ORG_RE, "ORG"),
+        *_regex(text, POSTCODE_RE, "ADDRESS"),
+        *_regex(text, STREET_RU_RE, "ADDRESS"),
+        *_regex(text, STREET_RU_AFTER_RE, "ADDRESS"),
+        *_regex(text, STREET_EN_RE, "ADDRESS"),
+        *_regex(text, SIGNATURE_RE, "PERSON", lambda s: MORPH.parse(s.split()[0])[0].normal_form not in TITLES),
+        *_regex(text, SIGNATURE_AFTER_RE, "PERSON"),
     ]
     return sorted(found, key=lambda e: (e.start, e.end))

@@ -1,5 +1,8 @@
+import io
 import zipfile
 from pathlib import Path
+
+from lxml import etree
 
 from engine import placeholders
 from engine.detect import ner, rules
@@ -9,28 +12,46 @@ from engine.restore import restore
 FORMATS = {".txt": text, ".docx": docx}
 
 
-def redact_edits(value, mapping):
+def detect(value):
     found = rules.detect(value)
     masked = value
     for e in found:
         masked = masked[: e.start] + " " * (e.end - e.start) + masked[e.end :]
-    pairs = placeholders.assign(placeholders.resolve(found + ner.detect(masked)), mapping)
-    return [(e.start, e.end, placeholder, "placeholder") for e, placeholder in pairs]
+    return placeholders.resolve(found + ner.detect(masked))
+
+
+def redactor(values, mapping):
+    for value in values:
+        placeholders.assign(detect(value), mapping)
+    return placeholders.matcher(mapping)
+
+
+def redact_edits(value, mapping):
+    return redactor([value], mapping)(value)
 
 
 def extract(path):
     return FORMATS[Path(path).suffix.lower()].extract(path)
 
 
-def redact_file(src, dst, mapping):
-    FORMATS[Path(src).suffix.lower()].transform(src, dst, lambda value: redact_edits(value, mapping), redact=True)
+def segments(fmt, path):
+    found = []
+    fmt.transform(path, io.BytesIO(), lambda value: found.append(value) or [], redact=True)
+    return found
 
+
+def redact_file(src, dst, mapping):
+    fmt = FORMATS[Path(src).suffix.lower()]
+    fmt.transform(src, dst, redactor(segments(fmt, src), mapping), redact=True)
+
+    values = segments(fmt, dst)
     if zipfile.is_zipfile(dst):
         with zipfile.ZipFile(dst) as z:
-            raw = "".join(z.read(name).decode("utf-8", "ignore") for name in z.namelist() if name.endswith((".xml", ".rels")))
-    else:
-        raw = text.read(dst)[0]
-    return [x["placeholder"] for x in mapping["entities"] if any(v in raw for v in x["variants"])]
+            for name in z.namelist():
+                if name.endswith(".xml"):
+                    values.extend(etree.fromstring(z.read(name), docx.PARSER).itertext())
+    found = placeholders.matcher(mapping)("\n".join(values))
+    return list(dict.fromkeys(placeholder for _, _, placeholder, _ in found))
 
 
 def restore_file(src, dst, mapping):

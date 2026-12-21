@@ -3,12 +3,21 @@ from functools import cache
 
 import spacy
 
+from engine.detect.rules import MORPH, TITLES
 from engine.entities import Entity
 
 MODELS = {"en": "en_core_web_sm", "ru": "ru_core_news_sm"}
 LABELS = {"PERSON": "PERSON", "PER": "PERSON", "GPE": "LOCATION", "LOC": "LOCATION", "FAC": "LOCATION"}
 UNUSED = ["tagger", "parser", "attribute_ruler", "lemmatizer", "morphologizer", "senter"]
 SEGMENTS = {"ru": re.compile(r"[А-Яа-яЁё][^A-Za-z\n]*"), "en": re.compile(r"[A-Za-z][^А-Яа-яЁё\n]*")}
+COUNTRIES = {
+    "россия", "российский федерация", "рф", "сша", "соединить штат америка", "ес", "европейский союз", "снг",
+    "russia", "russian federation", "us", "usa", "u s", "united states", "america", "uk", "united kingdom", "eu", "european union",
+}
+NAME_TAGS = ("Name", "Surn", "Patr", "Geox")
+NOT_SURNAME = {"ADJF", "ADJS", "PRTF", "PRTS", "VERB", "INFN", "PREP", "CONJ", "PRCL", "NPRO", "ADVB", "NUMR"}
+WORD_BEFORE = re.compile(r"([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)[ \t]+$")
+WORD_AFTER = re.compile(r"^[ \t]+([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)")
 
 
 @cache
@@ -19,6 +28,10 @@ def model(language):
 def load():
     for language in MODELS:
         model(language)
+
+
+def _lemmas(value):
+    return [MORPH.parse(word)[0].normal_form for word in re.findall(r"\w+", value.lower())]
 
 
 def detect(text):
@@ -42,6 +55,28 @@ def detect(text):
                         continue
                     start, end = words[0].idx, words[-1].idx + len(words[-1].text)
                     value = chunk[start:end]
-                    if len(value) > 1 and any(c.isupper() for c in value):
-                        found.append(Entity(segment.start() + start, segment.start() + end, type_, value))
+                    if len(value) < 2 or not any(c.isupper() for c in value):
+                        continue
+                    if type_ == "LOCATION" and " ".join(_lemmas(value)) in COUNTRIES:
+                        continue
+                    parts = re.findall(r"\w+", value)
+                    if language == "ru" and len(parts) == 1 and MORPH.word_is_known(parts[0]):
+                        if not any(tag in p.tag for p in MORPH.parse(parts[0]) for tag in NAME_TAGS):
+                            continue
+                    if language == "ru" and type_ == "PERSON" and all(
+                        "Name" in MORPH.parse(w)[0].tag or "Patr" in MORPH.parse(w)[0].tag for w in parts
+                    ):
+                        for match, before in ((WORD_BEFORE.search(chunk[:start]), True), (WORD_AFTER.search(chunk[end:]), False)):
+                            if not match:
+                                continue
+                            parse = MORPH.parse(match.group(1))[0]
+                            if parse.normal_form in TITLES or parse.tag.POS in NOT_SURNAME or "Name" in parse.tag or "Patr" in parse.tag:
+                                continue
+                            if before:
+                                start = match.start(1)
+                            else:
+                                end += match.end(1)
+                            value = chunk[start:end]
+                            break
+                    found.append(Entity(segment.start() + start, segment.start() + end, type_, value))
     return found

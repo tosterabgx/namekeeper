@@ -17,7 +17,11 @@ def read(path):
 
 
 def write(path, text, encoding="utf-8"):
-    Path(path).write_bytes(text.encode(encoding))
+    data = text.encode(encoding)
+    if hasattr(path, "write"):
+        path.write(data)
+    else:
+        Path(path).write_bytes(data)
 
 
 def extract(path):

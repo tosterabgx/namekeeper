@@ -1,24 +1,32 @@
 import re
 from bisect import bisect_left
+from functools import cache
 
 import phonenumbers
-import pymorphy3
 
-from engine.detect.rules import PHONE_REGIONS
+from engine.detect.rules import MORPH, PHONE_REGIONS
 
 PRIORITY = {
     "CARD": 0,
     "IBAN": 0,
     "INN": 0,
     "SNILS": 0,
+    "KPP": 0,
     "SSN": 1,
     "PASSPORT_RU": 1,
     "EMAIL": 2,
     "PHONE": 3,
+    "ORG": 3,
+    "ADDRESS": 3,
     "PERSON": 4,
     "LOCATION": 4,
 }
-MORPH = pymorphy3.MorphAnalyzer()
+WORDS = re.compile(r"\w+")
+
+
+@cache
+def lemma(word):
+    return MORPH.parse(word.lower())[0].normal_form
 
 
 def resolve(entities):
@@ -44,9 +52,9 @@ def normalize(entity):
     if entity.type == "EMAIL":
         return value.lower()
     if entity.type in ("PERSON", "LOCATION"):
-        return " ".join(MORPH.parse(word)[0].normal_form for word in re.findall(r"\w+", value.lower()))
+        return " ".join(lemma(word) for word in WORDS.findall(value))
     if entity.type != "PHONE":
-        return re.sub(r"[^0-9A-Za-z]", "", value).upper()
+        return re.sub(r"[\W_]", "", value).upper()
 
     groups = re.findall(r"\d+", value)
     if value.lstrip().startswith("+"):
@@ -80,8 +88,17 @@ def assign(entities, mapping):
         key = (e.type, normalize(e))
         entry = index.get(key)
         if entry is None and e.type == "PERSON" and key[1]:
-            words = set(key[1].split())
-            fuller = [x for x in mapping["entities"] if x["type"] == "PERSON" and words < set(x["normalized"].split())]
+            words = key[1].split()
+            fuller = [
+                x
+                for x in mapping["entities"]
+                if x["type"] == "PERSON"
+                and x["normalized"] != key[1]
+                and all(
+                    w in x["normalized"].split() or (len(w) == 1 and any(f.startswith(w) for f in x["normalized"].split()))
+                    for w in words
+                )
+            ]
             if len(fuller) == 1:
                 entry = fuller[0]
         if entry is None:
@@ -100,3 +117,46 @@ def assign(entities, mapping):
         pairs.append((e, entry["placeholder"]))
 
     return pairs
+
+
+def matcher(mapping):
+    exact = {v: x["placeholder"] for x in mapping["entities"] for v in x["variants"]}
+    pattern = re.compile(
+        "|".join(
+            ("(?<!\\w)" if re.match(r"\w", v) else "") + re.escape(v) + ("(?!\\w)" if re.search(r"\w$", v) else "")
+            for v in sorted(exact, key=len, reverse=True)
+        )
+    ) if exact else None
+    forms = {x["normalized"]: x["placeholder"] for x in mapping["entities"] if x["type"] in ("PERSON", "LOCATION")}
+    owners = {}
+    for x in mapping["entities"]:
+        if x["type"] == "PERSON":
+            for word in x["normalized"].split():
+                if len(word) > 1:
+                    owners.setdefault(word, set()).add(x["placeholder"])
+    for word, found in owners.items():
+        if len(found) == 1:
+            forms.setdefault(word, next(iter(found)))
+    longest = max((len(key.split()) for key in forms), default=0)
+
+    def make_edits(value):
+        spans = [(m.start(), m.end(), exact[m.group()]) for m in pattern.finditer(value)] if pattern else []
+        words = list(WORDS.finditer(value)) if forms else []
+        lemmas = [lemma(w.group()) for w in words]
+        for i, w in enumerate(words):
+            if not w.group()[0].isupper():
+                continue
+            for n in range(1, min(longest, len(words) - i) + 1):
+                if n > 1 and value[words[i + n - 2].end() : words[i + n - 1].start()].strip(" \t-"):
+                    break
+                placeholder = forms.get(" ".join(lemmas[i : i + n]))
+                if placeholder:
+                    spans.append((w.start(), words[i + n - 1].end(), placeholder))
+
+        kept = []
+        for start, end, placeholder in sorted(spans, key=lambda s: (s[0] - s[1], s[0])):
+            if all(end <= k[0] or start >= k[1] for k in kept):
+                kept.append((start, end, placeholder))
+        return [(start, end, placeholder, "placeholder") for start, end, placeholder in kept]
+
+    return make_edits

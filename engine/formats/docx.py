@@ -15,6 +15,7 @@ TEXT = {f"{{{W}}}t", f"{{{W}}}delText", f"{{{W}}}instrText"}
 BREAKS = {f"{{{W}}}tab": "\t", f"{{{W}}}br": "\n", f"{{{W}}}cr": "\n"}
 AUTHORS = {f"{{{W}}}author": "Redacted", f"{{{W}}}initials": "R"}
 CLEARED = {f"{{{DC}}}creator", f"{{{CORE}}}lastModifiedBy", f"{{{EXTENDED}}}Company", f"{{{EXTENDED}}}Manager"}
+FREE_TEXT = {f"{{{DC}}}title", f"{{{DC}}}subject", f"{{{DC}}}description", f"{{{CORE}}}keywords", f"{{{CORE}}}category"}
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 
 PARTS = re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml")
@@ -86,7 +87,7 @@ def transform(src, dst, make_edits, redact=False):
                 for element in root.iter(etree.Element):
                     if element.tag in CLEARED:
                         element.text = None
-                    elif element.text and len(element) == 0:
+                    elif element.tag in FREE_TEXT and element.text:
                         element.text = apply(element.text, make_edits(element.text))
             else:
                 z.writestr(info, data)

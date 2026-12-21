@@ -103,7 +103,7 @@ class Api:
 
         self._mapping["document"] = Path(dst).name
         MAPS_DIR.mkdir(parents=True, exist_ok=True)
-        mapping.save(MAPS_DIR / f"{Path(src or dst).stem}-{datetime.now():%Y%m%d-%H%M%S}.map.json", self._mapping)
+        mapping.save(MAPS_DIR / f"{Path(dst).stem}-{datetime.now():%Y%m%d-%H%M%S}.map.json", self._mapping)
         return {"output": dst, "leaks": leaks, "entities": self._mapping["entities"]}
 
     def save_restored(self, value):
@@ -148,7 +148,8 @@ class Api:
             self._window.evaluate_js(f"fileDropped({json.dumps(paths[0])})")
 
     def _ask_save(self, src, suffix):
-        name = f"{Path(src).stem}.{suffix}{Path(src).suffix}" if src else f"{suffix}.txt"
+        stem = Path(src).stem.removesuffix(".redacted") if src and suffix == "restored" else "document"
+        name = f"{stem}.{suffix}{Path(src).suffix if src else '.txt'}"
         result = self._window.create_file_dialog(
             webview.FileDialog.SAVE,
             directory=str(Path(src).parent) if src else "",
