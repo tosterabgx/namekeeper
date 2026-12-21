@@ -4,9 +4,10 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote
 
 import webview
-from webview.dom import DOMEventHandler
+from webview.dom import DOMEventHandler, _dnd_state
 
 from engine import mapping
 from engine.detect import ner
@@ -157,6 +158,10 @@ class Api:
 
     def _dropped(self, event):
         paths = [f["pywebviewFullPath"] for f in event["dataTransfer"].get("files", []) if "pywebviewFullPath" in f]
+        if not paths and _dnd_state["paths"]:
+            path = _dnd_state["paths"][-1][1]
+            paths = [path if Path(path).exists() else unquote(path)]
+        _dnd_state["paths"].clear()
         if paths:
             self._window.evaluate_js(f"fileDropped({json.dumps(paths[0])})")
 
