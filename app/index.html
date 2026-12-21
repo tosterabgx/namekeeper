@@ -14,6 +14,10 @@
       --accent: #4a5bdc;
       --chip-bg: #e8ebfd;
       --chip-text: #2f3ca8;
+      --ok-bg: #e3f4e8;
+      --ok-text: #1f6b3a;
+      --warn-bg: #fdeed9;
+      --warn-text: #8a4a07;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -26,11 +30,19 @@
         --accent: #8593ff;
         --chip-bg: #2b3160;
         --chip-text: #c9cffd;
+        --ok-bg: #1d3a28;
+        --ok-text: #a8e2bb;
+        --warn-bg: #45301a;
+        --warn-text: #f5c98e;
       }
     }
 
     * {
       box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
     }
 
     html,
@@ -49,9 +61,9 @@
 
     header {
       display: flex;
-      align-items: baseline;
-      gap: 12px;
-      padding: 14px 20px;
+      align-items: center;
+      gap: 16px;
+      padding: 10px 20px;
       border-bottom: 1px solid var(--border);
     }
 
@@ -61,24 +73,57 @@
       font-weight: 600;
     }
 
-    #summary {
+    nav {
+      display: flex;
+      gap: 2px;
+      padding: 2px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+    }
+
+    nav button {
+      padding: 4px 14px;
+      border: 0;
+      background: transparent;
       color: var(--muted);
       font-size: 13px;
+    }
+
+    nav button.active {
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: 0 0 0 1px var(--border);
+    }
+
+    #summary {
+      margin-left: auto;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    #summary .warn {
+      color: var(--warn-text);
     }
 
     main {
       flex: 1;
       min-height: 0;
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       grid-template-rows: 1fr auto;
       gap: 16px;
       padding: 16px 20px 20px;
     }
 
+    #restore-view {
+      grid-template-rows: 1fr;
+    }
+
     section {
       display: flex;
       flex-direction: column;
+      min-width: 0;
       min-height: 0;
       background: var(--panel);
       border: 1px solid var(--border);
@@ -99,7 +144,7 @@
     }
 
     textarea,
-    #output {
+    .output {
       flex: 1;
       min-height: 0;
       margin: 0;
@@ -118,16 +163,31 @@
       outline: none;
     }
 
-    #output:empty::before {
-      content: "Redacted text appears here.";
+    .output:empty::before {
+      content: attr(data-empty);
       color: var(--muted);
     }
 
-    .ph {
+    .ph,
+    .restored,
+    .unresolved {
       padding: 1px 4px;
       border-radius: 4px;
+    }
+
+    .ph {
       background: var(--chip-bg);
       color: var(--chip-text);
+    }
+
+    .restored {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+    }
+
+    .unresolved {
+      background: var(--warn-bg);
+      color: var(--warn-text);
     }
 
     button {
@@ -145,6 +205,10 @@
 
     button:hover {
       border-color: var(--accent);
+    }
+
+    nav button:hover {
+      color: var(--text);
     }
 
     button:disabled {
@@ -190,24 +254,101 @@
       padding: 12px;
       color: var(--muted);
     }
+
+    .bar {
+      gap: 12px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    .bar button {
+      flex-shrink: 0;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .file {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 90px;
+      max-width: 260px;
+      padding: 1px 2px 1px 8px;
+      border-radius: 6px;
+      background: var(--chip-bg);
+      color: var(--chip-text);
+      font-weight: 500;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    .file .name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .file button {
+      padding: 0 6px;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font-size: 14px;
+      line-height: 1.2;
+    }
+
+    .map-name {
+      flex-shrink: 10;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--muted);
+      font-weight: 500;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    textarea[readonly] {
+      color: var(--muted);
+    }
   </style>
 </head>
 
 <body>
   <header>
     <h1>PrivacyInspector</h1>
-    <span id="summary">Nothing detected yet</span>
+    <nav>
+      <button data-view="redact" class="active">Redact</button>
+      <button data-view="restore">Restore</button>
+    </nav>
+    <span id="summary"></span>
   </header>
-  <main>
+
+  <main id="redact-view">
     <section>
-      <div class="bar">Original</div>
+      <div class="bar">Original
+        <div class="actions">
+          <span class="file" id="redact-file" hidden><span class="name"></span><button title="Close file">×</button></span>
+          <button id="open-redact">Open file…</button>
+        </div>
+      </div>
       <textarea id="input" spellcheck="false"
         placeholder="Paste or type text with emails, phones, cards, IBANs, INN, SNILS, passports, SSNs…"
         autofocus></textarea>
     </section>
     <section>
-      <div class="bar">Redacted <button id="copy" disabled>Copy</button></div>
-      <div id="output"></div>
+      <div class="bar">Redacted
+        <div class="actions">
+          <button id="save-redacted" disabled>Save…</button>
+          <button id="copy-redacted" disabled>Copy</button>
+        </div>
+      </div>
+      <div id="output" class="output" data-empty="Redacted text appears here."></div>
     </section>
     <section id="table-wrap">
       <div class="bar">Detected</div>
@@ -227,34 +368,72 @@
       </div>
     </section>
   </main>
-  <script>
-    const input = document.getElementById("input");
-    const output = document.getElementById("output");
-    const copy = document.getElementById("copy");
-    const summary = document.getElementById("summary");
-    const table = document.getElementById("table");
-    const tbody = table.querySelector("tbody");
-    const empty = document.getElementById("empty");
 
+  <main id="restore-view" hidden>
+    <section>
+      <div class="bar">AI response
+        <div class="actions">
+          <span class="map-name" id="map-name"></span>
+          <button id="load-map">Load map…</button>
+          <span class="file" id="restore-file" hidden><span class="name"></span><button title="Close file">×</button></span>
+          <button id="open-restore">Open file…</button>
+        </div>
+      </div>
+      <textarea id="ai-input" spellcheck="false"
+        placeholder="Paste the AI's answer that contains placeholders like <EMAIL_1>…"></textarea>
+    </section>
+    <section>
+      <div class="bar">Restored
+        <div class="actions">
+          <button id="save-restored" disabled>Save…</button>
+          <button id="copy-restored" disabled>Copy</button>
+        </div>
+      </div>
+      <div id="restored" class="output" data-empty="Restored text appears here."></div>
+    </section>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const input = $("input");
+    const output = $("output");
+    const aiInput = $("ai-input");
+    const restoredOut = $("restored");
+    const summary = $("summary");
+    const table = $("table");
+    const tbody = table.querySelector("tbody");
+
+    let view = "redact";
     let redacted = "";
+    let restoredText = "";
+    let redactSummary = "";
+    let restoreSummary = "";
     let seq = 0;
     let timer = null;
 
     const escape = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-    async function update() {
+    function showSummary() {
+      summary.innerHTML = view === "redact" ? redactSummary : restoreSummary;
+    }
+
+    async function updateRedact() {
       const id = ++seq;
       const result = await window.pywebview.api.redact(input.value);
       if (id !== seq) return;
 
       redacted = result.text;
       output.innerHTML = escape(redacted).replace(/&lt;[A-Z]+(?:_[A-Z]+)*_\d+&gt;/g, m => `<span class="ph">${m}</span>`);
-      copy.disabled = !redacted;
+      $("copy-redacted").disabled = !redacted;
+      $("save-redacted").disabled = !redacted;
+      renderEntities(result.entities);
+      showSummary();
+    }
 
-      const entities = result.entities;
+    function renderEntities(entities) {
       const counts = {};
       entities.forEach(e => counts[e.type] = (counts[e.type] || 0) + 1);
-      summary.textContent = entities.length
+      redactSummary = entities.length
         ? Object.entries(counts).map(([t, n]) => `${t} ${n}`).join(" · ")
         : "Nothing detected yet";
 
@@ -266,26 +445,135 @@
         <td>${e.variants.length}</td>
       </tr>`).join("");
       table.hidden = !entities.length;
-      empty.hidden = !!entities.length;
+      $("empty").hidden = !!entities.length;
     }
 
-    input.addEventListener("input", () => {
+    async function updateRestore() {
+      const id = ++seq;
+      const result = await window.pywebview.api.restore(aiInput.value);
+      if (id !== seq) return;
+
+      restoredText = result.parts.map(([text]) => text).join("");
+      restoredOut.innerHTML = result.parts
+        .map(([text, kind]) => kind ? `<span class="${kind}">${escape(text)}</span>` : escape(text))
+        .join("");
+      $("copy-restored").disabled = !restoredText;
+      $("save-restored").disabled = !restoredText;
+
+      const count = result.parts.filter(([, kind]) => kind === "restored").length;
+      if (!result.known) {
+        restoreSummary = `<span class="warn">Redact something first: there is no map yet</span>`;
+      } else if (result.unresolved.length) {
+        restoreSummary = `Restored ${count} · <span class="warn">Unresolved: ${escape(result.unresolved.join(", "))}</span>`;
+      } else {
+        restoreSummary = `Restored ${count}`;
+      }
+      showSummary();
+    }
+
+    function debounce(fn) {
       clearTimeout(timer);
-      timer = setTimeout(update, 120);
+      timer = setTimeout(fn, 120);
+    }
+
+    input.addEventListener("input", () => debounce(updateRedact));
+    aiInput.addEventListener("input", () => debounce(updateRestore));
+
+    document.querySelectorAll("nav button").forEach(button => {
+      button.addEventListener("click", () => {
+        view = button.dataset.view;
+        document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b === button));
+        $("redact-view").hidden = view !== "redact";
+        $("restore-view").hidden = view !== "restore";
+        showSummary();
+        if (view === "restore") {
+          updateRestore();
+          aiInput.focus();
+        } else {
+          input.focus();
+        }
+      });
     });
 
-    copy.addEventListener("click", () => {
+    function copyText(button, text) {
       const area = document.createElement("textarea");
-      area.value = redacted;
+      area.value = text;
       document.body.appendChild(area);
       area.select();
       document.execCommand("copy");
       area.remove();
-      copy.textContent = "Copied";
-      setTimeout(() => copy.textContent = "Copy", 1200);
+      button.textContent = "Copied";
+      setTimeout(() => button.textContent = "Copy", 1200);
+    }
+
+    $("copy-redacted").addEventListener("click", e => copyText(e.target, redacted));
+    $("copy-restored").addEventListener("click", e => copyText(e.target, restoredText));
+
+    const basename = path => path.split(/[\\/]/).pop();
+    const files = {
+      redact: { area: input, chip: $("redact-file"), open: $("open-redact"), update: updateRedact },
+      restore: { area: aiInput, chip: $("restore-file"), open: $("open-restore"), update: updateRestore },
+    };
+
+    async function openFile(kind) {
+      const result = await window.pywebview.api.open_file(kind);
+      if (!result) return;
+      const { area, chip, open, update } = files[kind];
+      area.value = result.text;
+      area.readOnly = true;
+      chip.querySelector(".name").textContent = result.name;
+      chip.title = result.name;
+      chip.hidden = false;
+      open.hidden = true;
+      update();
+    }
+
+    async function closeFile(kind) {
+      await window.pywebview.api.close_file(kind);
+      const { area, chip, open, update } = files[kind];
+      area.value = "";
+      area.readOnly = false;
+      chip.hidden = true;
+      open.hidden = false;
+      area.focus();
+      update();
+    }
+
+    for (const kind of ["redact", "restore"]) {
+      $(`open-${kind}`).addEventListener("click", () => openFile(kind));
+      files[kind].chip.querySelector("button").addEventListener("click", () => closeFile(kind));
+    }
+
+    $("save-redacted").addEventListener("click", async () => {
+      const result = await window.pywebview.api.save_redacted(input.value);
+      if (!result) return;
+      renderEntities(result.entities);
+      redactSummary = `Saved ${escape(basename(result.output))} · map ${escape(basename(result.map))}`;
+      if (result.leaks.length) {
+        redactSummary += ` · <span class="warn">Still in file: ${escape(result.leaks.join(", "))}</span>`;
+      }
+      $("map-name").textContent = `map: ${basename(result.map)}`;
+      showSummary();
     });
 
-    window.addEventListener("pywebviewready", update);
+    $("save-restored").addEventListener("click", async () => {
+      const result = await window.pywebview.api.save_restored(aiInput.value);
+      if (!result) return;
+      restoreSummary = `Saved ${escape(basename(result.output))}`;
+      if (result.unresolved.length) {
+        restoreSummary += ` · <span class="warn">Unresolved: ${escape(result.unresolved.join(", "))}</span>`;
+      }
+      showSummary();
+    });
+
+    $("load-map").addEventListener("click", async () => {
+      const result = await window.pywebview.api.load_map();
+      if (!result) return;
+      $("map-name").textContent = `map: ${result.name}`;
+      updateRestore();
+    });
+
+    window.addEventListener("pywebviewready", updateRedact);
   </script>
 </body>
 

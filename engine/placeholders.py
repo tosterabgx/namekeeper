@@ -89,13 +89,3 @@ def assign(entities, mapping):
         pairs.append((e, entry["placeholder"]))
 
     return pairs
-
-
-def apply(text, pairs):
-    out, pos = [], 0
-    for e, placeholder in sorted(pairs, key=lambda p: p[0].start):
-        out.append(text[pos : e.start])
-        out.append(placeholder)
-        pos = e.end
-    out.append(text[pos:])
-    return "".join(out)
