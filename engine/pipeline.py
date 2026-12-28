@@ -21,13 +21,15 @@ def detect(value):
 
 
 def redactor(values, mapping):
+    scope = []
     for value in values:
-        placeholders.assign(detect(value), mapping)
-    return placeholders.matcher(mapping)
+        placeholders.assign(detect(value), mapping, scope)
+    return placeholders.matcher(scope), scope
 
 
 def redact_edits(value, mapping):
-    return redactor([value], mapping)(value)
+    make_edits, scope = redactor([value], mapping)
+    return make_edits(value), scope
 
 
 def extract(path):
@@ -46,7 +48,8 @@ def segments(fmt, path):
 
 def redact_file(src, dst, mapping):
     fmt = FORMATS[Path(src).suffix.lower()]
-    fmt.transform(src, dst, redactor(segments(fmt, src), mapping), redact=True)
+    make_edits, scope = redactor(segments(fmt, src), mapping)
+    fmt.transform(src, dst, make_edits, redact=True)
 
     values = segments(fmt, dst)
     if zipfile.is_zipfile(dst):
@@ -54,17 +57,18 @@ def redact_file(src, dst, mapping):
             for name in z.namelist():
                 if name.endswith(".xml"):
                     values.extend(etree.fromstring(z.read(name), docx.PARSER).itertext())
-    found = placeholders.matcher(mapping)("\n".join(values))
-    return list(dict.fromkeys(placeholder for _, _, placeholder, _ in found))
+    found = placeholders.matcher(scope)("\n".join(values))
+    return scope, list(dict.fromkeys(placeholder for _, _, placeholder, _ in found))
 
 
 def restore_file(src, dst, mapping):
-    unresolved = []
+    restored, unresolved = {}, []
 
     def make_edits(value):
         edits, missing = restore(value, mapping)
+        restored.update((value[start:end], result) for start, end, result, kind in edits if kind == "restored")
         unresolved.extend(p for p in missing if p not in unresolved)
         return edits
 
     FORMATS[Path(src).suffix.lower()].transform(src, dst, make_edits)
-    return unresolved
+    return restored, unresolved

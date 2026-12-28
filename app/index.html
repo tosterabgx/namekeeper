@@ -222,33 +222,6 @@
       font-size: 17px;
     }
 
-    .map-status {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      color: var(--muted);
-      font-size: 15px;
-      white-space: nowrap;
-    }
-
-    .map-status .label {
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .map-status .dot {
-      flex-shrink: 0;
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: var(--ok-text);
-    }
-
-    .map-status.missing .dot {
-      background: var(--warn-text);
-    }
-
     .work {
       flex: 1;
       min-height: 0;
@@ -263,6 +236,10 @@
       align-items: center;
       gap: 12px;
       min-width: 0;
+    }
+
+    .toolbar:has(.status:empty) {
+      display: none;
     }
 
     .toolbar .spacer {
@@ -664,18 +641,10 @@
           <button class="link paste">or paste text</button>
         </div>
       </div>
-      <div class="map-status">
-        <span class="dot"></span><span class="label"></span>
-        <button class="link load-map">Choose map…</button>
-      </div>
     </div>
 
     <div class="work" hidden>
       <div class="toolbar">
-        <span class="map-status">
-          <span class="dot"></span><span class="label"></span>
-          <button class="link load-map">Change</button>
-        </span>
         <span class="status"></span>
       </div>
       <div class="banner" hidden></div>
@@ -862,9 +831,8 @@
       if (values.length) markText(v.after, new RegExp(values.join("|"), "g"), "restored");
       markText(v.after, PLACEHOLDER, "unresolved");
       setResult("restore", "docx");
-      updateMapStatus(result.known, result.map);
       v.status.innerHTML = result.unresolved.length
-        ? `<span class="warn">not in map: ${escape(result.unresolved.join(", "))}</span>`
+        ? `<span class="warn">Unknown placeholders: ${escape(result.unresolved.join(", "))}</span>`
         : "";
     }
 
@@ -905,21 +873,9 @@
       v.output.innerHTML = result.parts
         .map(([text, kind]) => kind ? `<span class="${kind}">${escape(text)}</span>` : escape(text))
         .join("");
-      updateMapStatus(result.known, result.map);
       v.status.innerHTML = result.unresolved.length
-        ? `<span class="warn">not in map: ${escape(result.unresolved.join(", "))}</span>`
+        ? `<span class="warn">Unknown placeholders: ${escape(result.unresolved.join(", "))}</span>`
         : "";
-    }
-
-    function updateMapStatus(known, name) {
-      const label = name ? `Map for ${name} · ${known} values`
-        : known ? `Map from this session · ${known} values`
-          : "Map is picked automatically";
-      document.querySelectorAll("#restore .map-status").forEach(el => {
-        el.classList.toggle("missing", !known);
-        el.querySelector(".label").textContent = label;
-        el.title = label;
-      });
     }
 
     const update = kind => kind === "redact" ? updateRedact() : updateRestore();
@@ -963,13 +919,6 @@
       showWork(kind, result.text, result.docx, false);
     }
 
-    async function loadMap(path) {
-      const result = await api().load_map(path ?? null);
-      if (!result) return;
-      if (result.error) return toast(result.error);
-      updateRestore();
-    }
-
     function switchTo(kind) {
       current = kind;
       document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.view === kind));
@@ -979,14 +928,7 @@
       requestAnimationFrame(() => document.querySelectorAll(".doc").forEach(fitPages));
     }
 
-    window.fileDropped = path => {
-      if (/\.json$/i.test(path)) {
-        switchTo("restore");
-        loadMap(path);
-      } else {
-        openFile(current, path);
-      }
-    };
+    window.fileDropped = path => openFile(current, path);
 
     function markSaved(kind) {
       views[kind].saved = true;
@@ -1021,7 +963,6 @@
     document.querySelector(".steps li").addEventListener("click", e => {
       if (e.currentTarget.classList.contains("back")) startOver(current);
     });
-    document.querySelectorAll(".load-map").forEach(b => b.addEventListener("click", () => loadMap()));
     window.addEventListener("resize", () => document.querySelectorAll(".doc").forEach(fitPages));
     document.addEventListener("click", e => {
       const link = e.target.closest(".doc a[href]");
@@ -1091,7 +1032,6 @@
     });
 
     updateSteps();
-    window.addEventListener("pywebviewready", () => updateMapStatus(0));
   </script>
 </body>
 

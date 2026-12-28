@@ -76,7 +76,7 @@ def normalize(entity):
     return "".join(groups)
 
 
-def assign(entities, mapping):
+def assign(entities, mapping, scope):
     index = {(x["type"], x["normalized"]): x for x in mapping["entities"]}
     counters = {}
     for x in mapping["entities"]:
@@ -91,7 +91,7 @@ def assign(entities, mapping):
             words = key[1].split()
             fuller = [
                 x
-                for x in mapping["entities"]
+                for x in scope
                 if x["type"] == "PERSON"
                 and x["normalized"] != key[1]
                 and all(
@@ -114,22 +114,24 @@ def assign(entities, mapping):
             index[key] = entry
         elif e.value not in entry["variants"]:
             entry["variants"].append(e.value)
+        if all(x is not entry for x in scope):
+            scope.append(entry)
         pairs.append((e, entry["placeholder"]))
 
     return pairs
 
 
-def matcher(mapping):
-    exact = {v: x["placeholder"] for x in mapping["entities"] for v in x["variants"]}
+def matcher(entries):
+    exact = {v: x["placeholder"] for x in entries for v in x["variants"]}
     pattern = re.compile(
         "|".join(
             ("(?<!\\w)" if re.match(r"\w", v) else "") + re.escape(v) + ("(?!\\w)" if re.search(r"\w$", v) else "")
             for v in sorted(exact, key=len, reverse=True)
         )
     ) if exact else None
-    forms = {x["normalized"]: x["placeholder"] for x in mapping["entities"] if x["type"] in ("PERSON", "LOCATION")}
+    forms = {x["normalized"]: x["placeholder"] for x in entries if x["type"] in ("PERSON", "LOCATION")}
     owners = {}
-    for x in mapping["entities"]:
+    for x in entries:
         if x["type"] == "PERSON":
             for word in x["normalized"].split():
                 if len(word) > 1:
