@@ -105,6 +105,15 @@ class Api:
 
     def _listen_for_drops(self):
         self._window.dom.document.events.drop += DOMEventHandler(self._dropped, prevent_default=True)
+        gui = webview.guilib
+        if gui and gui.__name__ == "webview.platforms.gtk":
+            view = gui.BrowserView.instances[self._window.uid].webview
+            gui.glib.idle_add(lambda: view.connect("drag-data-received", self._dragged) and False)
+
+    def _dragged(self, widget, context, x, y, data, info, time):
+        paths = [webview.guilib.Gio.File.new_for_uri(uri).get_path() for uri in data.get_uris() or []]
+        _dnd_state["paths"] += [(Path(path).name, path) for path in paths if path]
+        return False
 
     def _dropped(self, event):
         paths = [f["pywebviewFullPath"] for f in event["dataTransfer"].get("files", []) if "pywebviewFullPath" in f]
