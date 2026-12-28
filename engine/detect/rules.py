@@ -61,10 +61,11 @@ def card_ok(s):
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 CARD_RE = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
 IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9 ]{11,40}")
-INN_RE = re.compile(r"(?<![\w.№#])(?<![\w.№#] )(?:\d{12}|\d{10})\b")
+INN_PAIR_RE = re.compile(r"\b(?P<value>\d{12}|\d{10})/\d{4}[\dA-Z]{2}\d{3}\b")
+PHONE_LABEL = re.compile(r"(?:тел|телефон|моб|факс|phone|tel|fax|mobile)\.?[\s:№]*$", re.IGNORECASE)
 CODE_BEFORE = re.compile(r"(?:\b(?:арт|артикул|art|код|code|sku)|[№#])\.?[ \t]*$", re.IGNORECASE)
-INN_LABEL_RE = re.compile(r"\b(?:ИНН|INN)\b[^\d\n]{0,30}?(?P<value>\d{12}|\d{10})\b")
-CITY_RE = re.compile(r"(?<!\d)(?<!\d )\b(?:[гГ]\.|гор\.|город)[ \t]*(?P<value>[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё][а-яё]+)*)")
+INN_LABEL_RE = re.compile(r"\b(?:ИНН|INN)\b[^\d]{0,30}?(?P<value>\d{12}|\d{10})\b")
+CITY_RE = re.compile(r"(?<!\b\d{4})(?<!\b\d{4} )\b(?:[гГ]\.|гор\.|город)[ \t]*(?P<value>[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё][а-яё]+)*)")
 SNILS_RE = re.compile(r"\b(?:\d{3}-\d{3}-\d{3}[ -]\d{2}|\d{11})\b")
 PASSPORT_RU_RE = re.compile(r"\b\d{2} ?\d{2} \d{6}\b")
 SSN_RE = re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b")
@@ -79,7 +80,7 @@ POSTCODE_RE = re.compile(
 HOUSE = r"(?:,?\s*(?:д\.|дом)?\s*\d+[а-яА-Я]?(?:/\d+)?(?:,?\s*(?:корп\.|к\.|стр\.|кв\.|квартира|оф\.|офис|пом\.|помещение|комн\.|каб\.|кабинет)\s*\d+[а-я]?)*)?"
 STREET_RU_RE = re.compile(
     r"\b(?:ул\.|улица|пр-т|пр-кт|просп\.|проспект|пр\.|пер\.|переулок|наб\.|набережная|б-р|бульвар|ш\.|шоссе|пл\.|площадь|проезд|мкр\.?|микрорайон)"
-    r"\s*[А-ЯЁ0-9][\w-]*(?:\s+[А-ЯЁ][\w-]*)*" + HOUSE
+    r"\s*(?:[А-ЯЁ]\.\s?)*[А-ЯЁ0-9][\w-]*(?:\s+(?:[А-ЯЁ]\.\s?)*[А-ЯЁ][\w-]*)*" + HOUSE
 )
 STREET_RU_AFTER_RE = re.compile(
     r"\b[А-ЯЁ][а-яё-]+(?:ий|ый|ой|ая|ое|ья)\s+(?:пр-т|пр\.|просп\.|проспект|пер\.|переулок|б-р|бульвар|ш\.|шоссе|проезд|наб\.|пл\.)" + HOUSE
@@ -115,7 +116,8 @@ def _phones(text):
         for m in phonenumbers.PhoneNumberMatcher(
             text, region, leniency=phonenumbers.Leniency.VALID
         ):
-            if region == "US" and m.raw_string.isdigit() or CODE_BEFORE.search(text[max(0, m.start - 12) : m.start]):
+            raw, before = m.raw_string, text[max(0, m.start - 20) : m.start]
+            if CODE_BEFORE.search(before) or raw.isdigit() and not (len(raw) == 11 and raw[0] in "78") and not PHONE_LABEL.search(before):
                 continue
             if (m.start, m.end) not in seen:
                 seen.add((m.start, m.end))
@@ -127,7 +129,7 @@ def detect(text):
         *_regex(text, EMAIL_RE, "EMAIL"),
         *_regex(text, CARD_RE, "CARD", card_ok),
         *_ibans(text),
-        *_regex(text, INN_RE, "INN", inn_ok),
+        *_regex(text, INN_PAIR_RE, "INN", inn_ok),
         *_regex(text, INN_LABEL_RE, "INN", inn_ok),
         *_regex(text, SNILS_RE, "SNILS", snils_ok),
         *_regex(text, PASSPORT_RU_RE, "PASSPORT_RU"),
@@ -149,7 +151,10 @@ def detect(text):
             lambda s: not (
                 MORPH.word_is_known(word := re.findall(r"[А-ЯЁа-яё]+", s)[-1])
                 and not any(tag in p.tag for p in MORPH.parse(word) for tag in ("Surn", "Name"))
-                and (MORPH.parse(word)[0].tag.POS == "NOUN" or MORPH.parse(word)[0].tag.number == "plur")
+                and (
+                    {"NOUN", "inan"} in MORPH.parse(word)[0].tag
+                    or MORPH.parse(word)[0].tag.POS in ("ADJF", "ADJS") and MORPH.parse(word)[0].tag.number == "plur"
+                )
             ),
         ),
     ]

@@ -61,6 +61,10 @@ def detect(text):
                     if not words:
                         continue
                     start, end = words[0].idx, words[-1].idx + len(words[-1].text)
+                    while not chunk[start].isalnum():
+                        start += 1
+                    while not (chunk[end - 1].isalnum() or chunk[end - 1] == "."):
+                        end -= 1
                     if type_ == "PERSON" and (initials := INITIALS_END.match(chunk[start:end])):
                         end = start + initials.end()
                     value = chunk[start:end]
@@ -73,10 +77,10 @@ def detect(text):
                         continue
                     if language == "en" and not value.endswith(".") and (NEXT_CAPITALIZED.match(chunk[end:]) or type_ == "PERSON" and len(parts) == 1):
                         continue
-                    if len(parts) == 1 and value.isupper() and not any("Geox" in p.tag for p in MORPH.parse(parts[0])):
+                    if value.isupper() and (len(parts) == 1 or max(map(len, parts)) <= 3) and not any("Geox" in p.tag for p in MORPH.parse(parts[0])):
                         continue
-                    if language == "ru" and len(parts) == 1 and MORPH.word_is_known(parts[0]):
-                        if not any(tag in p.tag for p in MORPH.parse(parts[0]) for tag in NAME_TAGS[type_]):
+                    if language == "ru" and (len(parts) == 1 or type_ == "PERSON") and all(MORPH.word_is_known(w) for w in parts):
+                        if not any(tag in p.tag for w in parts for p in MORPH.parse(w) for tag in NAME_TAGS[type_]):
                             continue
                     if language == "ru" and type_ == "PERSON" and all(
                         "Name" in MORPH.parse(w)[0].tag or "Patr" in MORPH.parse(w)[0].tag for w in parts
@@ -94,4 +98,12 @@ def detect(text):
                             value = chunk[start:end]
                             break
                     found.append(Entity(segment.start() + start, segment.start() + end, type_, value))
-    return found
+
+    merged = []
+    for e in sorted(found, key=lambda e: e.start):
+        last = merged[-1] if merged else None
+        if last and last.type == e.type == "PERSON" and last.end <= e.start and not text[last.end : e.start].strip(" \t"):
+            merged[-1] = Entity(last.start, e.end, "PERSON", text[last.start : e.end])
+        else:
+            merged.append(e)
+    return merged
