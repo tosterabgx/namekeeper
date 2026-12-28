@@ -21,10 +21,11 @@ COUNTRIES = {
     "россия", "российский федерация", "рф", "сша", "соединить штат америка", "ес", "европейский союз", "снг",
     "russia", "russian federation", "us", "usa", "u s", "united states", "america", "uk", "united kingdom", "eu", "european union",
 }
-NAME_TAGS = ("Name", "Surn", "Patr", "Geox")
+NAME_TAGS = {"PERSON": ("Name", "Surn", "Patr"), "LOCATION": ("Geox",)}
 NOT_SURNAME = {"ADJF", "ADJS", "PRTF", "PRTS", "VERB", "INFN", "PREP", "CONJ", "PRCL", "NPRO", "ADVB", "NUMR"}
 WORD_BEFORE = re.compile(r"([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)[ \t]+$")
-NEXT_CAPITALIZED = re.compile(r"[ \t]+[A-Z][a-z]")
+NEXT_CAPITALIZED = re.compile(r"[ \t]+[A-Z0-9]")
+INITIALS_END = re.compile(r"\S+(?:[ \t]+\S+)*?[ \t]+(?:[A-ZА-ЯЁ]\.[ \t-]?)*[A-ZА-ЯЁ]\.(?=\s|$)")
 WORD_AFTER = re.compile(r"^[ \t]+([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)")
 
 
@@ -43,13 +44,15 @@ def detect(text):
     for language, pattern in SEGMENTS.items():
         for segment in pattern.finditer(text):
             chunk = segment.group()
+            if language == "en" and len(WORDS.findall(chunk)) < 2:
+                continue
             for ent in model(language)(chunk).ents:
                 type_ = LABELS.get(ent.label_)
                 if not type_:
                     continue
                 groups = [[]]
                 for token in ent:
-                    if token.is_space:
+                    if token.is_space or token.text in (",", ";"):
                         groups.append([])
                     else:
                         groups[-1].append(token)
@@ -58,18 +61,22 @@ def detect(text):
                     if not words:
                         continue
                     start, end = words[0].idx, words[-1].idx + len(words[-1].text)
+                    if type_ == "PERSON" and (initials := INITIALS_END.match(chunk[start:end])):
+                        end = start + initials.end()
                     value = chunk[start:end]
-                    if len(value) < 2 or not any(c.isupper() for c in value) or any(c.isdigit() for c in value):
+                    if len(value) < 3 or not any(c.isupper() for c in value) or any(c.isdigit() for c in value):
                         continue
                     if type_ == "LOCATION" and " ".join(lemma(word) for word in WORDS.findall(value)) in COUNTRIES:
                         continue
-                    if type_ == "LOCATION" and language == "en" and NEXT_CAPITALIZED.match(chunk[end:]):
-                        continue
                     parts = re.findall(r"\w+", value)
+                    if type_ == "PERSON" and lemma(parts[0]) in TITLES:
+                        continue
+                    if language == "en" and not value.endswith(".") and (NEXT_CAPITALIZED.match(chunk[end:]) or type_ == "PERSON" and len(parts) == 1):
+                        continue
                     if len(parts) == 1 and value.isupper() and not any("Geox" in p.tag for p in MORPH.parse(parts[0])):
                         continue
                     if language == "ru" and len(parts) == 1 and MORPH.word_is_known(parts[0]):
-                        if not any(tag in p.tag for p in MORPH.parse(parts[0]) for tag in NAME_TAGS):
+                        if not any(tag in p.tag for p in MORPH.parse(parts[0]) for tag in NAME_TAGS[type_]):
                             continue
                     if language == "ru" and type_ == "PERSON" and all(
                         "Name" in MORPH.parse(w)[0].tag or "Patr" in MORPH.parse(w)[0].tag for w in parts

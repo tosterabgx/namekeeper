@@ -7,7 +7,7 @@ from engine.entities import Entity
 
 PHONE_REGIONS = ("RU", "US")
 MORPH = pymorphy3.MorphAnalyzer()
-TITLES = {"директор", "руководитель", "господин", "госпожа", "гражданин", "гражданка", "уважаемый", "заявитель", "истец", "ответчик"}
+TITLES = {"директор", "руководитель", "господин", "госпожа", "гражданин", "гражданка", "уважаемый", "заявитель", "истец", "ответчик", "фамилия"}
 
 
 def iban_ok(s):
@@ -140,8 +140,17 @@ def detect(text):
         *_regex(text, STREET_RU_RE, "ADDRESS"),
         *_regex(text, STREET_RU_AFTER_RE, "ADDRESS"),
         *_regex(text, STREET_EN_RE, "ADDRESS"),
-        *_regex(text, CITY_RE, "LOCATION"),
+        *_regex(text, CITY_RE, "LOCATION", lambda s: not MORPH.word_is_known(s) or any("Geox" in p.tag for p in MORPH.parse(s))),
         *_regex(text, SIGNATURE_RE, "PERSON", lambda s: MORPH.parse(s.split()[0])[0].normal_form not in TITLES),
-        *_regex(text, SIGNATURE_AFTER_RE, "PERSON"),
+        *_regex(
+            text,
+            SIGNATURE_AFTER_RE,
+            "PERSON",
+            lambda s: not (
+                MORPH.word_is_known(word := re.findall(r"[А-ЯЁа-яё]+", s)[-1])
+                and not any(tag in p.tag for p in MORPH.parse(word) for tag in ("Surn", "Name"))
+                and (MORPH.parse(word)[0].tag.POS == "NOUN" or MORPH.parse(word)[0].tag.number == "plur")
+            ),
+        ),
     ]
     return sorted(found, key=lambda e: (e.start, e.end))
