@@ -1,0 +1,44 @@
+name: Build Mac
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r requirements.txt pyinstaller
+
+      - name: Build the background app
+        run: >
+          pyinstaller --noconfirm --windowed --name PrivacyInspectorBackground --paths .
+          --osx-bundle-identifier com.privacyinspector.companion
+          --collect-all spacy
+          --collect-all thinc
+          --collect-all en_core_web_sm
+          --collect-all ru_core_news_sm
+          --collect-all pymorphy3
+          --collect-all pymorphy3_dicts_ru
+          --collect-all pymupdf
+          --collect-submodules engine
+          companion/__main__.py
+
+      - name: Show it in the menu bar only, not in the Dock
+        run: |
+          plutil -replace LSUIElement -bool true dist/PrivacyInspectorBackground.app/Contents/Info.plist
+          codesign --force --deep --sign - dist/PrivacyInspectorBackground.app
+          ditto -c -k --keepParent dist/PrivacyInspectorBackground.app PrivacyInspectorBackground.zip
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: PrivacyInspectorBackground-mac
+          path: PrivacyInspectorBackground.zip
