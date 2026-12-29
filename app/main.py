@@ -2,7 +2,6 @@ import base64
 import copy
 import io
 import json
-import os
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -13,6 +12,7 @@ from engine import mapping
 from engine.detect import ner
 from engine.edits import apply, split
 from engine.formats import pdf, text
+from engine.mapping import VAULT
 from engine.pipeline import FORMATS, extract, images, redact_edits, redact_file, restore_file
 from engine.restore import restore
 
@@ -20,8 +20,6 @@ DOCUMENT_TYPES = ("Documents (*.txt;*.docx;*.pdf)",)
 PLACEHOLDER_MARK = (0.91, 0.92, 0.99)
 RESTORED_MARK = (0.89, 0.96, 0.91)
 UNRESOLVED_MARK = (0.99, 0.93, 0.85)
-DATA_DIR = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-VAULT = Path(DATA_DIR) / "PrivacyInspector" / "vault.json"
 
 
 class Api:
@@ -35,6 +33,7 @@ class Api:
         return {"text": apply(value, edits), "entities": scope}
 
     def restore(self, value):
+        self._vault = mapping.load(VAULT)
         edits, unresolved = restore(value, self._vault)
         return {"parts": split(value, edits), "unresolved": unresolved}
 
@@ -56,6 +55,7 @@ class Api:
             scope, leaks = redact_file(src, buffer, copy.deepcopy(self._vault))
             result = {"leaks": leaks, "images": images(src), "entities": scope}
         else:
+            self._vault = mapping.load(VAULT)
             restored, unresolved = restore_file(src, buffer, self._vault)
             result = {"unresolved": unresolved, "values": list(restored.values())}
         original = Path(src).read_bytes()
