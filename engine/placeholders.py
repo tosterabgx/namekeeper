@@ -12,6 +12,9 @@ PRIORITY = {
     "INN": 0,
     "SNILS": 0,
     "KPP": 0,
+    "ACCOUNT": 0,
+    "BIK": 0,
+    "OGRN": 0,
     "SSN": 1,
     "PASSPORT_RU": 1,
     "EMAIL": 2,
@@ -125,7 +128,7 @@ START = r"(?:(?<!\w)|(?<=[a-zа-яё])(?=[A-ZА-ЯЁ]))"
 END = r"(?:(?!\w)|(?<=[a-zа-яё])(?=[A-ZА-ЯЁ]))"
 STEM = 5
 LONG = 9
-NUMBERS = {"PHONE", "CARD", "IBAN", "INN", "SNILS", "KPP", "SSN", "PASSPORT_RU"}
+NUMBERS = {"PHONE", "CARD", "IBAN", "INN", "SNILS", "KPP", "ACCOUNT", "BIK", "OGRN", "SSN", "PASSPORT_RU"}
 
 
 def matcher(entries):

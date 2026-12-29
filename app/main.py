@@ -1,3 +1,7 @@
+import multiprocessing
+
+multiprocessing.freeze_support()  # must run before the other imports
+
 import base64
 import copy
 import io
@@ -13,7 +17,7 @@ from engine.detect import ner
 from engine.edits import apply, split
 from engine.formats import pdf, text
 from engine.mapping import VAULT
-from engine.pipeline import FORMATS, extract, images, redact_edits, redact_file, restore_file
+from engine.pipeline import FORMATS, extract, images, redact_edits, redact_file, restore_file, scans
 from engine.restore import restore
 
 DOCUMENT_TYPES = ("Documents (*.txt;*.docx;*.pdf)",)
@@ -45,15 +49,19 @@ class Api:
             path = paths[0]
         if Path(path).suffix.lower() not in FORMATS:
             return {"error": f"{Path(path).name} is not a .txt, .docx or .pdf file"}
+        self._window.evaluate_js("void fileReading()")
+        value = extract(path) if kind == "redact" or Path(path).suffix.lower() != ".pdf" else ""
+        if kind == "redact" and Path(path).suffix.lower() == ".pdf" and not value.strip():
+            return {"error": f"No text was found in {Path(path).name}, so it can't be anonymized"}
         self._sources[kind] = path
-        return {"text": extract(path), "docx": Path(path).suffix.lower() != ".txt"}
+        return {"text": value, "docx": Path(path).suffix.lower() != ".txt"}
 
     def render(self, kind):
         src = self._sources[kind]
         buffer = io.BytesIO()
         if kind == "redact":
             scope, leaks = redact_file(src, buffer, copy.deepcopy(self._vault))
-            result = {"leaks": leaks, "images": images(src), "entities": scope}
+            result = {"leaks": leaks, "images": images(src), "scans": scans(src), "entities": scope}
         else:
             self._vault = mapping.load(VAULT)
             restored, unresolved = restore_file(src, buffer, self._vault)
@@ -88,7 +96,7 @@ class Api:
             text.write(dst, apply(value, edits))
             leaks = []
         mapping.save(VAULT, self._vault)
-        return {"output": dst, "leaks": leaks, "images": images(src) if src else 0, "entities": scope}
+        return {"output": dst, "leaks": leaks, "images": images(src) if src else 0, "scans": scans(src) if src else 0, "entities": scope}
 
     def save_restored(self, value):
         src = self._sources["restore"]

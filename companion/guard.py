@@ -9,7 +9,7 @@ from pathlib import Path
 from engine import mapping, placeholders
 from engine.detect import ner
 from engine.edits import apply, split
-from engine.pipeline import FORMATS, detect, extract, images, redact_file
+from engine.pipeline import FORMATS, detect, extract, images, redact_file, scans
 from engine.restore import PATTERN, restore
 
 LABELS = {
@@ -24,6 +24,9 @@ LABELS = {
     "INN": "INN",
     "SNILS": "SNILS",
     "KPP": "KPP",
+    "ACCOUNT": "Bank account",
+    "BIK": "BIK",
+    "OGRN": "OGRN",
     "SSN": "SSN",
     "PASSPORT_RU": "Passport",
 }
@@ -50,6 +53,7 @@ class Copy:
     count: int
     left: int
     images: int
+    scans: int
 
 
 def readable(path):
@@ -128,7 +132,7 @@ class Guard:
             out = new_file(self.vault.parent / "files", path.suffix.lower())
         with out:
             out.write(buffer.getvalue())
-        return Copy(Path(out.name), len(scope), len(left), images(path))
+        return Copy(Path(out.name), len(scope), len(left), images(path), scans(path))
 
     def restore(self, text):
         return split(text, restore(text, mapping.load(self.vault))[0])

@@ -738,12 +738,12 @@
       banner.hidden = false;
     }
 
-    function toast(text) {
+    function toast(text, time = 3500) {
       const el = document.getElementById("toast");
       el.textContent = text;
       el.hidden = false;
       clearTimeout(toast.timer);
-      toast.timer = setTimeout(() => el.hidden = true, 3500);
+      toast.timer = setTimeout(() => el.hidden = true, time);
     }
 
     function setResult(kind, text) {
@@ -818,6 +818,9 @@
       if (result.leaks.length) parts.push(`still in file: ${escape(result.leaks.join(", "))}`);
       if (result.images) {
         parts.push(`${result.images} ${result.images === 1 ? "picture isn't" : "pictures aren't"} checked, so text in stamps, signatures or scans stays visible`);
+      }
+      if (result.scans) {
+        parts.push(`${result.scans} scanned ${result.scans === 1 ? "page was" : "pages were"} read, but some values can be missed. Check the result: stamps, signatures and handwriting stay visible`);
       }
       return parts.join(". ");
     }
@@ -913,7 +916,10 @@
     }
 
     async function openFile(kind, path) {
-      const result = await api().open_file(kind, path ?? null);
+      const result = await api().open_file(kind, path ?? null).finally(() => {
+        clearTimeout(reading);
+        document.getElementById("toast").hidden = true;
+      });
       if (!result) return;
       if (result.error) return toast(result.error);
       showWork(kind, result.text, result.docx, false);
@@ -928,6 +934,8 @@
       requestAnimationFrame(() => document.querySelectorAll(".doc").forEach(fitPages));
     }
 
+    let reading = null;
+    window.fileReading = () => reading = setTimeout(() => toast("Reading the file. Scans can take a minute…", 600000), 500);
     window.fileDropped = path => openFile(current, path);
 
     function markSaved(kind) {

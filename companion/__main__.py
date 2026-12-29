@@ -1,3 +1,7 @@
+import multiprocessing
+
+multiprocessing.freeze_support()  # must run before the other imports
+
 import os
 import signal
 import sys

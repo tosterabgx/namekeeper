@@ -30,6 +30,7 @@ jobs:
           --collect-all pymorphy3_dicts_ru
           --collect-all pymupdf
           --collect-submodules engine
+          --add-data "engine/tessdata:engine/tessdata"
           companion/__main__.py
 
       - name: Show it in the menu bar only, not in the Dock

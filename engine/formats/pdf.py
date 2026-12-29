@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pymupdf
 
+from engine import ocr
 from engine.edits import apply
 
 FONT_DIRS = [
@@ -45,6 +46,11 @@ end
 end
 """
 MARGIN = 36
+SCAN_COVERAGE = 0.5
+SCAN_DPI = 200
+SCAN_QUALITY = 80
+SCAN_PADDING = 1.5
+SCAN_FONT_SIZE = 10
 
 
 @cache
@@ -185,21 +191,105 @@ def _draw(page, lines):
             writer.write_text(page, color=pymupdf.sRGB_to_pdf(color), morph=morph)
 
 
+def _is_scan(page):
+    covered = sum(abs(pymupdf.Rect(info["bbox"]) & page.rect) for info in page.get_image_info())
+    return covered >= SCAN_COVERAGE * abs(page.rect)
+
+
+def _read_scans(doc):
+    numbers = [page.number for page in doc if _is_scan(page)]
+    return dict(zip(numbers, ocr.read([doc[n] for n in numbers])))
+
+
+def _scan_boxes(page, blocks, make_edits):
+    boxes = []
+    for text, spans in blocks:
+        for start, end, replacement, _ in make_edits(text):
+            hit = [x for x in spans if x[0] < end and x[1] > start]
+            rows = {}
+            for *_, word in hit:
+                rows.setdefault(word.row, pymupdf.Rect(word.box)).include_rect(word.box)
+            widest = max(rows.values(), key=lambda rect: rect.width, default=None)
+            label = text[hit[0][0] : start] + replacement + text[end : hit[-1][1]] if hit else ""
+            boxes += [(rect, label if rect is widest else "") for rect in rows.values()]
+
+    for text, chars in _blocks(page):
+        for start, end, replacement, _ in make_edits(text):
+            lines = {}
+            for char in chars[start:end]:
+                if char is not None:
+                    rect = pymupdf.Rect(char[0]["bbox"]) * page.rotation_matrix
+                    lines.setdefault(round(rect.y1), pymupdf.Rect(rect)).include_rect(rect)
+            for i, rect in enumerate(lines.values()):
+                seen = any(abs(rect & other) > 0.3 * abs(rect) for other, _ in boxes)
+                boxes.append((rect, "" if i or seen else replacement))
+    return boxes
+
+
+def _replace_scan(doc, number, boxes):
+    old = doc[number]
+    size = old.rect
+    pixmap = old.get_pixmap(dpi=SCAN_DPI, alpha=False)
+    zoom = SCAN_DPI / 72
+    padding = (-SCAN_PADDING, -SCAN_PADDING, SCAN_PADDING, SCAN_PADDING)
+    for rect, _ in boxes:
+        area = (((rect + padding) & size) * zoom).irect
+        pixmap.set_rect(area, (255,) * pixmap.n)
+    doc.new_page(number, width=size.width, height=size.height)
+    doc.delete_page(number + 1)
+    page = doc[number]
+    page.insert_image(page.rect, stream=pixmap.tobytes("jpeg", jpg_quality=SCAN_QUALITY))
+    font = _font("arial", False, False, "sans")
+    for rect, text in boxes:
+        if not text:
+            continue
+        if not all(font.has_glyph(ord(c)) for c in text if not c.isspace()):
+            text = "".join(c for c in text if c.isspace() or font.has_glyph(ord(c)))
+        fontsize = min(rect.height * 0.8, SCAN_FONT_SIZE)
+        scale = min(1, rect.width / font.text_length(text, fontsize=fontsize))
+        origin = pymupdf.Point(rect.x0, (rect.y0 + rect.y1) / 2 + fontsize * 0.35)
+        writer = pymupdf.TextWriter(page.rect)
+        writer.append(origin, text, font=font, fontsize=fontsize)
+        writer.write_text(page, morph=(origin, pymupdf.Matrix(scale, 1)))
+        page.draw_line((rect.x1 + 2, rect.y0), (rect.x1 + 2, rect.y1), color=(1, 1, 1), width=0.1)
+    return font
+
+
 def images(path):
     with _open(path) as doc:
-        return sum(len(page.get_images()) for page in doc)
+        return sum(len(page.get_images()) for page in doc if not _is_scan(page))
+
+
+def scans(path):
+    with _open(path) as doc:
+        return sum(map(_is_scan, doc))
 
 
 def extract(path):
     with _open(path) as doc:
-        return "\n".join(page.get_text() for page in doc)
+        read = _read_scans(doc)
+        return "\n".join("\n".join([page.get_text(), *(text for text, _ in read.get(page.number, (0, []))[1])]) for page in doc)
 
 
 def transform(src, dst, make_edits, redact=False):
     doc = _open(src)
     existing = {f[0] for page in doc for f in page.get_fonts()}
-    used = {}
+    used, replaced = {}, set()
+    toc = doc.get_toc(simple=False)
+    for number, (turn, blocks) in (_read_scans(doc) if redact else {}).items():
+        page = doc[number]
+        rotation = page.rotation
+        page.set_rotation((rotation + turn) % 360)
+        boxes = _scan_boxes(page, blocks, make_edits)
+        if boxes or page.get_text().strip():
+            font = _replace_scan(doc, number, boxes)
+            used[font.name] = font
+            replaced.add(number)
+        else:
+            page.set_rotation(rotation)
     for page in doc:
+        if page.number in replaced:
+            continue
         lines = []
         borders = None
         for text, chars in _blocks(page):
@@ -232,7 +322,6 @@ def transform(src, dst, make_edits, redact=False):
                 widget.field_value = apply(value, edits)
                 widget.update()
 
-    toc = doc.get_toc(simple=False)
     for entry in toc:
         if entry[1] and (edits := make_edits(entry[1])):
             entry[1] = apply(entry[1], edits)

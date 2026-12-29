@@ -31,6 +31,10 @@ def inn_ok(s):
     return False
 
 
+def ogrn_ok(s):
+    return s[0] in ("15" if len(s) == 13 else "3") and int(s[:-1]) % (len(s) - 2) % 10 == int(s[-1])
+
+
 def snils_ok(s):
     s = re.sub(r"\D", "", s)
     if len(s) != 11:
@@ -72,8 +76,20 @@ SSN_RE = re.compile(r"(?<![\d-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}
 KPP_PAIR_RE = re.compile(r"\b\d{10}/(?P<value>\d{4}[\dA-Z]{2}\d{3})\b")
 KPP_LABEL_RE = re.compile(r"КПП[\s:№]*(?P<value>\d{4}[\dA-Z]{2}\d{3})\b")
 ORG_RE = re.compile(
-    r"\b(?:ООО|ОАО|ЗАО|ПАО|НАО|АО|НКО|АНО|ФГУП|ГУП|МУП|LLC|Ltd|Inc|GmbH)\.?\s*[«\"“„][^«»\"“”„\n]{1,80}[»\"”“]"
+    r"\b(?:ООО|ОАО|ЗАО|ПАО|НАО|АО|НКО|АНО|ФГУП|ГУП|МУП|LLC|Ltd|Inc|GmbH)\.?\s*[«\"“„][^«»\"“”„\n]{1,80}(?:(?<=\s)[«\"“„][^\s«»\"“”„][^«»\"“”„\n]{0,80})?[»\"”“]{1,2}"
 )
+ORG_FULL_RE = re.compile(
+    r"\b(?i:обществ\w*\s+с\s+(?:ограниченной|дополнительной)\s+ответственностью|акционерн\w+\s+обществ\w*|унитарн\w+\s+предприяти\w*"
+    r"|некоммерческ\w+\s+(?:организаци\w*|партнерств\w*|партнёрств\w*)|производственн\w+\s+кооператив\w*)\s*"
+    r"(?P<value>[«\"“„][^«»\"“”„]{1,80}(?:(?<=\s)[«\"“„][^\s«»\"“”„][^«»\"“”„]{0,80})?[»\"”“]{1,2}|[А-ЯЁA-Z][\w-]+(?:[ \t][А-ЯЁA-Z][\w-]+){0,2})"
+)
+CURRENCY = r"(?:810|643|840|978|156|826|756|392|398|933|944)"
+ACCOUNT_RE = re.compile(rf"(?<!\d)(?:[034]\d{{4}}[ .]?{CURRENCY}[ .]?\d[ .]?\d{{4}}[ .]?\d{{7}}|[34]\d{{3}} \d{CURRENCY} \d{{4}} \d{{4}} \d{{4}})(?!\d)")
+ACCOUNT_LABEL_RE = re.compile(r"(?i:\b[ркл]\s?/\s?сч?|\bсч[её]т\w*|\baccount)(?![^\W\d_])[^\d\n]{0,30}(?P<value>\d{20}|\d{4}(?: \d{4}){4})(?!\d)")
+BIK_RE = re.compile(r"\b(?:БИК|BIC|BIK)(?![^\W\d_])[^\d]{0,30}?(?P<value>\d{9})(?!\d)")
+OGRN_RE = re.compile(r"(?:\b(?:ОГРН(?:ИП)?|OGRN(?:IP)?)|(?i:государственный\s+регистрационный\s+номер))(?![^\W\d_])[^\d]{0,40}?(?P<value>\d{15}|\d{13})(?!\d)")
+OGRN_BARE_RE = re.compile(r"(?<![\d.,-])(?:\d{15}|\d{13})(?![\d-])")
+BIK_BARE_RE = re.compile(r"(?<![\d.,-])04\d{7}(?![\d-])")
 POSTCODE_RE = re.compile(
     r"(?<![\d.,])\b(?P<value>\d{6})(?=,?\s*(?:г\.|гор\.|город|Россия|РФ|Российская|[А-ЯЁ][а-яё-]+\s+(?:обл|край|респ)))"
 )
@@ -90,6 +106,34 @@ STREET_EN_RE = re.compile(
 )
 SIGNATURE_RE = re.compile(r"\b(?P<value>[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?[ \t]+[А-ЯЁ]\.[ \t]?[А-ЯЁ]\.)")
 SIGNATURE_AFTER_RE = re.compile(r"(?<!\w)[А-ЯЁ]\.[ \t]?[А-ЯЁ]\.[ \t]?[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?")
+
+LABEL = r"(?<!\w)(?!БИК|[A-ZА-ЯЁ]{0,2}РН)[A-ZА-ЯЁ|]{2,4}[\s:;.,№]{1,5}"
+DIGIT = r"[\dОOоoЗзБбl|]"
+FIRST = r"[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?"
+MISREAD = [
+    ("INN", re.compile(rf"(?<!\w)[А-ЯЁA-Z|]?[НH]{{2}}[\s:;.,№]{{0,5}}(?P<value>\d(?: ?{DIGIT}){{8,12}})(?!\d)")),
+    ("INN", re.compile(LABEL + r"(?P<value>\d{12}|\d{10})(?!\d)")),
+    ("KPP", re.compile(rf"(?<!\w)[КK]?[ПP]{{2}}[\s:;.,№]{{0,5}}(?P<value>\d(?: ?{DIGIT}){{7,9}})(?!\d)")),
+    ("KPP", re.compile(LABEL + r"(?P<value>(?!04)\d{9})(?!\d)")),
+    ("BIK", re.compile(rf"(?<!\w)[A-ZА-ЯЁ|]{{2,4}}[\s:;.,№]{{1,5}}(?P<value>[0ОOо]4(?: ?{DIGIT}){{7}})(?!\d)")),
+    ("OGRN", re.compile(r"(?<!\d)(?:\d{13}|\d{15})(?!\d)")),
+    ("OGRN", re.compile(rf"(?<!\w)[A-ZА-ЯЁ|]{{0,2}}[РP][НH](?:ИП)?[\s:;.,№]{{0,5}}(?P<value>\d(?: ?{DIGIT}){{11,15}})(?!\d)")),
+    ("ACCOUNT", re.compile(r"(?<!\d)(?:\d{18,22}|[34]\d{4}(?: ?\d){13,17})(?!\d)")),
+    ("SNILS", re.compile(r"СНИЛС[\s:;.,№]{0,5}(?P<value>\d[\d -]{8,14}\d)")),
+    ("PASSPORT_RU", re.compile(r"(?i:паспорт\w*)[^\d\n]{0,30}(?P<value>\d[\d ]{7,12}\d)")),
+    ("PHONE", re.compile(r"(?i:тел|телефон|моб|факс)\.?[\s:;.,№/]{0,8}(?P<value>[+(]?\d[\d ()-]{5,17}\d)")),
+    ("PHONE", re.compile(r"(?<!\d)(?:\+ ?7|8)[ -]?\(? ?\d{3} ?\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}(?!\d)")),
+    ("EMAIL", re.compile(r"(?:[a-z][\w+-]*\. ?)*[\w.+|-]+ ?@ ?[\w-]+(?: ?\. ?[\w/-]+)*")),
+    ("PERSON", re.compile(rf"(?<!\w)(?P<value>{FIRST}[ \t]+[А-ЯЁ][.,][ \t]?[А-ЯЁ])(?!\w)")),
+    ("PERSON", re.compile(rf"(?<!\w)(?P<value>{FIRST}\s+[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+(?:вич|вн|ьич)[а-яё]{{0,3}})(?!\w)")),
+]
+
+
+def detect_misread(text):
+    for type_, pattern in MISREAD:
+        for e in _regex(text, pattern, type_):
+            if type_ != "PERSON" or MORPH.parse(e.value.split()[0])[0].normal_form not in TITLES:
+                yield e
 
 
 def _regex(text, pattern, type_, validate=None):
@@ -137,7 +181,14 @@ def detect(text):
         *_phones(text),
         *_regex(text, KPP_PAIR_RE, "KPP"),
         *_regex(text, KPP_LABEL_RE, "KPP"),
+        *_regex(text, ACCOUNT_RE, "ACCOUNT"),
+        *_regex(text, ACCOUNT_LABEL_RE, "ACCOUNT"),
+        *_regex(text, BIK_RE, "BIK"),
+        *_regex(text, OGRN_RE, "OGRN"),
+        *_regex(text, OGRN_BARE_RE, "OGRN", ogrn_ok),
+        *_regex(text, BIK_BARE_RE, "BIK"),
         *_regex(text, ORG_RE, "ORG"),
+        *_regex(text, ORG_FULL_RE, "ORG"),
         *_regex(text, POSTCODE_RE, "ADDRESS"),
         *_regex(text, STREET_RU_RE, "ADDRESS"),
         *_regex(text, STREET_RU_AFTER_RE, "ADDRESS"),

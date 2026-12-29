@@ -516,17 +516,19 @@ class Companion(QObject):
 
     def offer_copies(self, failed=0):
         if not self.copies:
-            self.popup.fill("Not anonymized", WARNING, [*self.original_button(self.originals), ("✕", False, self.close_files)], note="The file can't be read. It may be a scan, damaged or locked with a password.")
+            self.popup.fill("Not anonymized", WARNING, [*self.original_button(self.originals), ("✕", False, self.close_files)], note="No text could be read. The file may be empty, damaged or locked with a password.")
             return
-        count, left, pictures = (sum(getattr(c, k) for c in self.copies) for k in ("count", "left", "images"))
+        count, left, pictures, scans = (sum(getattr(c, k) for c in self.copies) for k in ("count", "left", "images", "scans"))
         notes = [f"Saved as {', '.join(c.path.name for c in self.copies)}"]
         if left:
             notes.append(f"{left} value{'s are' if left > 1 else ' is'} still in it. Don't send it before you have looked.")
         if pictures:
             notes.append(f"{pictures} picture{'s are' if pictures > 1 else ' is'} not checked: text in {'them' if pictures > 1 else 'it'} stays visible.")
+        if scans:
+            notes.append(f"{scans} scanned page{'s' * (scans != 1)} read. Some values can be missed, and stamps, signatures and handwriting stay visible.")
         if failed:
             notes.append(f"{failed} file{'s' if failed > 1 else ''} could not be anonymized and {'are' if failed > 1 else 'is'} left out.")
-        risky = bool(left or pictures or failed)
+        risky = bool(left or pictures or scans or failed)
         self.popup.fill(
             f"{count} value{'s' * (count != 1)} hidden",
             WARNING if risky else GOOD,

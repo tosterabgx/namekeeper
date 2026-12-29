@@ -7,6 +7,7 @@ from lxml import etree
 from engine import placeholders
 from engine.detect import ner, rules
 from engine.formats import docx, pdf, text
+from engine.ocr import Scanned
 from engine.restore import restore
 
 FORMATS = {".txt": text, ".docx": docx, ".pdf": pdf}
@@ -14,6 +15,8 @@ FORMATS = {".txt": text, ".docx": docx, ".pdf": pdf}
 
 def detect(value):
     found = rules.detect(value)
+    if isinstance(value, Scanned):
+        found += rules.detect_misread(value)
     masked = value
     for e in found:
         masked = masked[: e.start] + " " * (e.end - e.start) + masked[e.end :]
@@ -38,6 +41,10 @@ def extract(path):
 
 def images(path):
     return FORMATS[Path(path).suffix.lower()].images(path)
+
+
+def scans(path):
+    return pdf.scans(path) if Path(path).suffix.lower() == ".pdf" else 0
 
 
 def segments(fmt, path):

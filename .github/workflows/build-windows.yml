@@ -31,12 +31,13 @@ jobs:
           --collect-all pymorphy3_dicts_ru
           --collect-all pymupdf
           --collect-submodules engine
+          --add-data "engine/tessdata;engine/tessdata"
           app/main.py
 
       - name: Check the bundle has its data files
         run: |
           $internal = "dist/namekeeper/_internal"
-          foreach ($path in "index.html", "vendor/docx-preview.min.js", "en_core_web_sm", "ru_core_news_sm", "pymorphy3_dicts_ru") {
+          foreach ($path in "index.html", "vendor/docx-preview.min.js", "engine/tessdata/rus.traineddata", "en_core_web_sm", "ru_core_news_sm", "pymorphy3_dicts_ru") {
             if (-not (Test-Path "$internal/$path")) { throw "Missing $path in the bundle" }
           }
 
@@ -52,6 +53,7 @@ jobs:
           --collect-all pymupdf
           --collect-all uiautomation
           --collect-submodules engine
+          --add-data "engine/tessdata;engine/tessdata"
           companion/__main__.py
 
       - uses: actions/upload-artifact@v5
