@@ -73,6 +73,22 @@ class Platform:
             self.give_back(saved, text)
         return result
 
+    def attachments(self, target, box):
+        return []
+
+    def detach(self, target, box, name):
+        return False
+
+    def attach(self, target, box, paths):
+        self.clipboard.set_files(paths)
+        try:
+            return bool(target and box) and self.paste_files(target, box)
+        except Exception:
+            return False
+
+    def paste_files(self, target, box):
+        return False
+
     def paste(self, target, box, text):
         raise NotImplementedError
 

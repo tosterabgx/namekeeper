@@ -1,9 +1,15 @@
+import filecmp
+import io
+import os
+import time
+import unicodedata
 from dataclasses import dataclass
+from pathlib import Path
 
 from engine import mapping, placeholders
 from engine.detect import ner
 from engine.edits import apply, split
-from engine.pipeline import detect
+from engine.pipeline import FORMATS, detect, extract, images, redact_file
 from engine.restore import PATTERN, restore
 
 LABELS = {
@@ -38,6 +44,46 @@ class Finding:
         return self.type, self.key
 
 
+@dataclass(frozen=True)
+class Copy:
+    path: Path
+    count: int
+    left: int
+    images: int
+
+
+def readable(path):
+    return Path(path).suffix.lower() in FORMATS
+
+
+def locate(name, start=None, limit=5):
+    wanted, found = unicodedata.normalize("NFC", name), []
+    end = time.monotonic() + limit
+    for folder, folders, files in os.walk(start or Path.home()):
+        if time.monotonic() > end:
+            return []
+        folders[:] = [f for f in folders if not f.startswith(".") and f not in ("node_modules", "__pycache__")]
+        found += [Path(folder, f) for f in files if unicodedata.normalize("NFC", f) == wanted]
+    different = []
+    for path in found:
+        try:
+            if not any(filecmp.cmp(path, other, shallow=False) for other in different):
+                different.append(path)
+        except OSError:
+            continue
+    return [str(path) for path in different]
+
+
+def new_file(folder, suffix):
+    folder.mkdir(parents=True, exist_ok=True)
+    number = 1
+    while True:
+        try:
+            return open(folder / f"document{f'-{number}' if number > 1 else ''}.redacted{suffix}", "xb")
+        except FileExistsError:
+            number += 1
+
+
 class Guard:
     def __init__(self, vault=mapping.VAULT):
         self.vault = vault
@@ -68,6 +114,21 @@ class Guard:
             if all(edit[1] <= x[0] or edit[0] >= x[1] for x in taken):
                 taken.append(edit)
         return apply(text, taken)
+
+    def anonymize_file(self, path):
+        path = Path(path)
+        if not extract(path).strip():
+            raise ValueError("no text")
+        vault, buffer = mapping.load(self.vault), io.BytesIO()
+        scope, left = redact_file(path, buffer, vault)
+        mapping.save(self.vault, vault)
+        try:
+            out = new_file(path.parent, path.suffix.lower())
+        except OSError:
+            out = new_file(self.vault.parent / "files", path.suffix.lower())
+        with out:
+            out.write(buffer.getvalue())
+        return Copy(Path(out.name), len(scope), len(left), images(path))
 
     def restore(self, text):
         return split(text, restore(text, mapping.load(self.vault))[0])

@@ -1,12 +1,14 @@
 import ctypes
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import gi
 
@@ -18,6 +20,7 @@ from companion.platforms.base import Box, Platform, Target, Unreadable, arrived
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+FILE_NAME = re.compile(r"[^\n/\\]{1,250}\.[A-Za-z][A-Za-z0-9]{1,4}")
 UNIT = CONFIG / "systemd" / "user" / "namekeeper.service"
 DESKTOP = CONFIG / "autostart" / "namekeeper.desktop"
 FLAG = "--force-renderer-accessibility"
@@ -140,6 +143,18 @@ class WaylandClipboard:
 
     def text(self):
         return subprocess.run(["wl-paste", "-n"], capture_output=True, timeout=3).stdout.decode(errors="replace")
+
+    def files(self):
+        types = subprocess.run(["wl-paste", "-l"], capture_output=True, text=True, timeout=3).stdout.split("\n")
+        if "text/uri-list" not in types:
+            return []
+        uris = subprocess.run(["wl-paste", "-n", "-t", "text/uri-list"], capture_output=True, text=True, timeout=3).stdout.split()
+        return [unquote(urlsplit(uri).path) for uri in uris if uri.startswith("file://")]
+
+    def set_files(self, paths):
+        uris = "".join(Path(path).as_uri() + "\r\n" for path in paths)
+        if run("wl-copy", "-t", "text/uri-list", input=uris.encode()).returncode:
+            raise OSError("wl-copy")
 
     def set(self, text):
         if run("wl-copy", "--sensitive", input=text.encode()).returncode:
@@ -309,6 +324,59 @@ class Linux(Platform):
             rect = (target.rect[0] + e.x, target.rect[1] + e.y, e.width, e.height)
         return Box(text, rect, node)
 
+    def attached(self, box):
+        while GLib.MainContext.default().iteration(False):
+            pass
+        area, nodes = box.handle, []
+        for level in range(1, 5):
+            area = area.get_parent()
+            if not area:
+                break
+            around, small = [area], True
+            for node in around:
+                if node.get_role_name() != "entry":
+                    around.extend(children(node))
+                if len(around) > 150:
+                    small = False
+                    break
+            if not small:
+                break
+            nodes = around
+            names = [(node, node.get_name() or "") for node in nodes if node.get_role_name() != "entry"]
+            files = {name for _, name in names if FILE_NAME.fullmatch(name)}
+            files = {f for f in files if not any(f != other and other in f for other in files)}
+            found = {}
+            for file in files:
+                remove = [n for n, name in names if file in name and name != file and n.get_role_name() in ("button", "push button")]
+                if remove or level <= 2:
+                    found[file] = remove[0] if remove else None
+            if found:
+                return found
+        return {}
+
+    def attachments(self, target, box):
+        try:
+            return sorted(self.attached(box))
+        except GLib.Error:
+            return []
+
+    def detach(self, target, box, name):
+        try:
+            button = self.attached(box).get(name)
+            if not button or not Atspi.Action.do_action(button, 0):
+                return False
+        except GLib.Error:
+            return False
+        end = time.monotonic() + 2
+        while time.monotonic() < end:
+            time.sleep(0.05)
+            try:
+                if name not in self.attached(box):
+                    return True
+            except GLib.Error:
+                continue
+        return False
+
     def conversation(self, target):
         blocks, line, count = [], [], 0
 
@@ -355,13 +423,20 @@ class Linux(Platform):
         except OSError:
             return False
 
-    def paste(self, target, box, text):
+    def focus(self, target, box):
         self.back(target)
         if not box.handle.get_state_set().contains(STATE.FOCUSED):
             Atspi.Component.grab_focus(box.handle)
         end = time.monotonic() + 0.5
         while not self.ready(target, box) and time.monotonic() < end:
             time.sleep(0.02)
+        return self.ready(target, box)
+
+    def paste_files(self, target, box):
+        return self.focus(target, box) and self.press(target, "CTRL", "v")
+
+    def paste(self, target, box, text):
+        self.focus(target, box)
         if not self.holds(text):
             return "changed"
         ready = self.ready(target, box)

@@ -2,11 +2,14 @@ import html
 import sys
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
-from PySide6.QtCore import QMimeData, QObject, QPoint, QRect, Qt, QThread, QTimer, Signal, Slot
-from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget
+from PySide6.QtCore import QMimeData, QObject, QPoint, QRect, Qt, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget
+
+from companion.guard import readable
 
 NAME = "namekeeper"
 ACCENT, WARNING, GOOD = "#5b5bd6", "#c2570c", "#18794e"
@@ -112,6 +115,13 @@ class Clipboard(QObject):
         data = QMimeData()
         if name == "text":
             return board.text()
+        if name == "files":
+            source = board.mimeData()
+            return [url.toLocalFile() for url in source.urls() if url.isLocalFile()] if source and source.hasUrls() else []
+        if name == "set_files":
+            data.setUrls([QUrl.fromLocalFile(str(path)) for path in value])
+            board.setMimeData(data)
+            return
         if name == "set":
             data.setText(value)
         else:
@@ -130,6 +140,12 @@ class Clipboard(QObject):
 
     def set(self, text):
         self._ask("set", text)
+
+    def files(self):
+        return self._ask("files")
+
+    def set_files(self, paths):
+        self._ask("set_files", paths)
 
     def restore(self, saved):
         self._ask("restore", saved)
@@ -152,7 +168,7 @@ class Popup(QWidget):
         self.body = None
         self.timer = QTimer(self, singleShot=True)
 
-    def fill(self, title, color, buttons=(), rows=(), note="", seconds=0):
+    def fill(self, title, color, buttons=(), rows=(), note="", seconds=0, pick="Ignore"):
         self.timer.stop()
         self.setStyleSheet(style(is_dark()))
         if self.card.layout():
@@ -193,7 +209,7 @@ class Popup(QWidget):
             value = value.replace("\n", " ")
             row.addWidget(QLabel(value if len(value) < 42 else value[:40] + "…", textFormat=Qt.PlainText))
             row.addStretch()
-            ignore = QPushButton("Ignore", objectName="small", clicked=lambda _=False, a=action: self.act(a))
+            ignore = QPushButton(pick, objectName="small", clicked=lambda _=False, a=action: self.act(a))
             ignore.pressed.connect(self.pressed)
             ignore.setFocusPolicy(Qt.NoFocus)
             row.addWidget(ignore)
@@ -299,14 +315,18 @@ class Companion(QObject):
         self.popup, self.window = Popup(), Reply()
         self.target, self.findings, self.open, self.has_reply, self.reply_closed = None, [], False, False, False
 
+        self.files, self.copies, self.keep, self.file_target = [], [], False, None
+        self.loose, self.swap, self.dialog, self.about_text = [], [], None, False
+
         self.menu = QMenu()
         self.state = QAction("Starting…", enabled=False)
         self.show_reply = QAction("Show reply with real values", triggered=lambda: monitor.ask("reply"))
+        self.pick = QAction("Anonymize a file…", triggered=self.pick_file)
         self.pause = QAction("Pause", checkable=True, toggled=lambda on: monitor.ask("pause", on))
         self.login = QAction("Start with the computer", checkable=True)
         self.menu.addAction(self.state)
         self.menu.addSeparator()
-        self.menu.addActions([self.show_reply, self.pause, self.login])
+        self.menu.addActions([self.pick, self.show_reply, self.pause, self.login])
         self.menu.addSeparator()
         self.menu.addAction("Quit", app.quit)
         self.tray = QSystemTrayIcon(icon(ACCENT))
@@ -325,6 +345,11 @@ class Companion(QObject):
         monitor.failed.connect(self.on_failed)
         monitor.replaced.connect(self.on_replaced)
         monitor.not_undone.connect(self.on_not_undone)
+        monitor.files.connect(self.on_files)
+        monitor.copies.connect(self.on_copies)
+        monitor.loose.connect(self.on_loose)
+        monitor.not_located.connect(self.on_not_located)
+        monitor.attached.connect(self.on_attached)
         monitor.reply.connect(self.on_reply)
         monitor.reply_text.connect(self.on_reply_text)
         monitor.enabled.connect(self.on_enabled)
@@ -354,6 +379,124 @@ class Companion(QObject):
         self.target, self.findings, self.popup.place, self.popup.window_place = target, findings, place, target.rect
         self.draw()
 
+    def pick_file(self, _=False, target=None):
+        self.dialog = QFileDialog(None, "Choose files to anonymize", str(Path.home()), "Documents (*.txt *.docx *.pdf)")
+        self.dialog.setFileMode(QFileDialog.ExistingFiles)
+        self.dialog.setOption(QFileDialog.DontUseNativeDialog, sys.platform.startswith("linux"))
+        self.dialog.filesSelected.connect(lambda paths: self.start_files(paths, target))
+        self.dialog.open()
+
+    def on_loose(self, target, names, place):
+        self.loose, self.file_target = names, target
+        if self.copies or self.keep or self.popup.timer.isActive():
+            return
+        if names:
+            self.popup.place, self.popup.window_place = place, target.rect
+        self.offer_reply()
+
+    def offer_loose(self):
+        n, name = len(self.loose), self.loose[0]
+        name = name if len(name) < 46 else name[:32] + "…" + name[-12:]
+        title = "This file isn't anonymized" if n == 1 else f"{n} files aren't anonymized"
+        if any(map(readable, self.loose)):
+            buttons = [("Anonymize it" if n == 1 else "Anonymize them", True, self.start_swap)]
+            note = "Don't send it yet." if n == 1 else "Don't send them yet."
+        else:
+            buttons, note = [], "It can't be checked. Only .txt, .docx and .pdf files can be anonymized."
+        self.popup.fill(title, WARNING, [*buttons, ("✕", False, self.close_loose)], note=f"{name}\n{note}" if n == 1 else note)
+
+    def close_loose(self):
+        self.loose = []
+        self.offer_reply()
+
+    def start_swap(self):
+        self.swap = [name for name in self.loose if readable(name)]
+        self.loose, self.files = [name for name in self.loose if not readable(name)], []
+        self.popup.fill("Anonymizing…", ACCENT, note="This can take a moment.")
+        self.monitor.ask("locate", self.swap, self.file_target)
+
+    def on_not_located(self, target, places):
+        self.keep = True
+        if places:
+            rows = []
+            for path in places:
+                folder = str(Path(path).parent).replace(str(Path.home()), "~", 1)
+                folder = folder if len(folder) < 42 else "…" + folder[-39:]
+                rows.append((f"{max(1, round(Path(path).stat().st_size / 1024))} KB", folder, lambda path=path: self.start_files([path], target)))
+            self.popup.fill("Which file did you attach?", ACCENT, [("Another one", False, lambda: self.pick_file(target=target)), ("✕", False, self.close_files)], rows, note="There are different files with this name.", pick="This one")
+            return
+        self.popup.fill("Which file is it?", ACCENT, [("Choose it", True, lambda: self.pick_file(target=target)), ("✕", False, self.close_files)], note="It wasn't found on this computer.")
+
+    def on_files(self, target, paths, place):
+        self.files, self.copies = paths, []
+        self.file_target = target
+        if not self.findings and not self.popup.timer.isActive():
+            self.popup.place, self.popup.window_place = place, target.rect
+            self.offer_reply()
+
+    def offer_files(self):
+        n = sum(map(readable, self.files))
+        if n:
+            self.popup.fill(
+                "You copied a file" if n == 1 else f"You copied {n} files",
+                ACCENT,
+                [("Anonymize it" if n == 1 else "Anonymize them", True, lambda: self.start_files(self.files, self.file_target)), ("✕", False, self.close_files)],
+                note="Files aren't checked when you attach them. Attach an anonymized copy instead.",
+            )
+        else:
+            self.popup.fill("The copied file can't be checked", WARNING, [("✕", False, self.close_files)], note="Only .txt, .docx and .pdf files can be anonymized.")
+
+    def close_files(self):
+        self.monitor.ask("settle", self.files)
+        self.files, self.copies, self.keep, self.swap = [], [], False, []
+        self.offer_reply()
+
+    def start_files(self, paths, target):
+        self.files, self.keep = [], target is None or bool(self.swap)
+        self.popup.fill("Anonymizing…", ACCENT, note="This can take a moment.")
+        self.monitor.ask("files", paths, target)
+
+    def on_copies(self, target, copies, failed):
+        self.file_target, self.copies = target, copies
+        self.offer_copies(failed)
+
+    def offer_copies(self, failed=0):
+        if not self.copies:
+            self.popup.fill("Not anonymized", WARNING, [("✕", False, self.close_files)], note="The file can't be read. It may be a scan, damaged or locked with a password.")
+            return
+        count, left, pictures = (sum(getattr(c, k) for c in self.copies) for k in ("count", "left", "images"))
+        notes = [f"Saved as {', '.join(c.path.name for c in self.copies)}"]
+        if left:
+            notes.append(f"{left} value{'s are' if left > 1 else ' is'} still in it. Don't send it before you have looked.")
+        if pictures:
+            notes.append(f"{pictures} picture{'s are' if pictures > 1 else ' is'} not checked: text in {'them' if pictures > 1 else 'it'} stays visible.")
+        if failed:
+            notes.append(f"{failed} file{'s' if failed > 1 else ''} could not be anonymized and {'are' if failed > 1 else 'is'} left out.")
+        risky = bool(left or pictures or failed)
+        self.popup.fill(
+            f"{count} value{'s' * (count != 1)} hidden",
+            WARNING if risky else GOOD,
+            [("Look at it", risky, self.look_at_copies), ("Swap it" if self.swap else "Attach" if self.file_target else "Copy", not risky, self.attach_copies), ("✕", False, self.close_files)],
+            note="\n".join(notes),
+        )
+
+    def look_at_copies(self):
+        for copy in self.copies:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(copy.path)))
+
+    def attach_copies(self):
+        self.monitor.ask("attach", [c.path for c in self.copies], self.file_target, self.swap)
+        self.copies, self.swap = [], []
+
+    def on_attached(self, result):
+        self.keep, self.about_text = result == "manual", False
+        if result == "done":
+            self.popup.fill("Copy attached", GOOD, note="Check that it shows up in the chat, then send it yourself.", seconds=6)
+        elif result == "kept":
+            self.popup.fill("Remove the original file", WARNING, [("OK", True, self.close_files)], note="It is still attached. Remove it before you send the message.")
+        else:
+            self.popup.fill("The copy is on the clipboard", ACCENT, [("✕", False, self.close_files)], note="Click the message box and press " + ("⌘V." if sys.platform == "darwin" else "Ctrl+V."))
+
     def draw(self):
         n = len(self.findings)
         self.popup.fill(
@@ -361,6 +504,7 @@ class Companion(QObject):
             ACCENT,
             [("Anonymize", True, self.anonymize), ("Hide list" if self.open else "Show", False, self.toggle), ("✕", False, self.dismiss)],
             [(f.label, f.value, lambda f=f: self.ignore(f)) for f in self.findings] if self.open else [],
+            note="The attached file isn't anonymized either." if self.loose else "",
         )
 
     def toggle(self):
@@ -373,7 +517,7 @@ class Companion(QObject):
     def dismiss(self):
         self.findings, self.open = [], False
         self.monitor.ask("dismiss")
-        self.popup.hide()
+        self.offer_reply()
 
     def ignore(self, finding):
         self.monitor.ask("ignore", finding)
@@ -389,7 +533,7 @@ class Companion(QObject):
             self.offer_reply()
 
     def on_edited(self):
-        if self.popup.timer.isActive():
+        if self.popup.timer.isActive() and self.about_text:
             self.popup.timer.stop()
             self.offer_reply()
 
@@ -398,11 +542,15 @@ class Companion(QObject):
 
     def on_away(self):
         self.findings, self.open, self.has_reply = [], False, False
+        self.files, self.loose = [], []
+        if self.keep:
+            return
+        self.copies = []
         self.popup.place = None
         self.popup.hide()
 
     def on_replaced(self, result, count):
-        self.open = False
+        self.open, self.about_text = False, True
         if result == "done":
             self.findings = []
             self.popup.fill(f"{count} value{'s' * (count != 1)} anonymized", GOOD, [("Undo", False, self.undo)], note="Look it over, then send it yourself.", seconds=5)
@@ -428,7 +576,15 @@ class Companion(QObject):
             self.offer_reply()
 
     def offer_reply(self):
-        if self.has_reply and not self.reply_closed:
+        if self.copies:
+            self.offer_copies()
+        elif self.findings:
+            self.draw()
+        elif self.loose:
+            self.offer_loose()
+        elif self.files:
+            self.offer_files()
+        elif self.has_reply and not self.reply_closed:
             self.popup.fill("Real values are hidden here", GOOD, [("Show them", True, self.ask_reply), ("✕", False, self.close_reply)])
         else:
             self.popup.hide()

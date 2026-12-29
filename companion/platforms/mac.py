@@ -230,6 +230,15 @@ class Mac(Platform):
                 and area(node)
                 and not (CG.CGEventSourceFlagsState(CG.kCGEventSourceStateCombinedSessionState) & MODIFIERS))
 
+    def paste_files(self, target, box):
+        self.back(target)
+        time.sleep(0.2)
+        with objc.autorelease_pool():
+            if not self.ready(target, box.handle):
+                return False
+            press(target.pid, 0x09)
+        return True
+
     def paste(self, target, box, text):
         node = box.handle
         with objc.autorelease_pool():

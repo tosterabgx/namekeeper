@@ -57,9 +57,9 @@ class Input(c.Structure):
 send_input = api(user.SendInput, w.UINT, w.UINT, c.POINTER(Input), c.c_int)
 
 
-def press_paste():
+def press_paste(replace=True):
     ctrl, a, v = 0x11, ord("A"), ord("V")
-    keys = [(ctrl, 0), (a, 0), (a, 2), (v, 0), (v, 2), (ctrl, 2)]
+    keys = [(ctrl, 0), *([(a, 0), (a, 2)] if replace else []), (v, 0), (v, 2), (ctrl, 2)]
     events = (Input * len(keys))(*(Input(1, InputData(key=Keyboard(key, 0, flag))) for key, flag in keys))
     return send_input(len(events), events, c.sizeof(Input)) == len(events)
 
@@ -317,15 +317,22 @@ class Windows(Platform):
     def back(self, target):
         user.SetForegroundWindow(w.HWND(target.window))
 
+    @staticmethod
+    def ready(target, node):
+        return (node.HasKeyboardFocus and not node.IsPassword and node.IsEnabled
+                and foreground() == target.window and pid_of(target.window) == target.pid
+                and not any(key_state(k) & 0x8000 for k in (0x10, 0x11, 0x12, 0x5B, 0x5C)))
+
+    def paste_files(self, target, box):
+        self.init()
+        self.back(target)
+        box.handle.SetFocus()
+        time.sleep(0.1)
+        return self.ready(target, box.handle) and press_paste(replace=False)
+
     def paste(self, target, box, text):
         self.init()
         node = box.handle
-
-        def ready():
-            return (node.HasKeyboardFocus and not node.IsPassword and node.IsEnabled
-                    and foreground() == target.window and pid_of(target.window) == target.pid
-                    and not any(key_state(k) & 0x8000 for k in (0x10, 0x11, 0x12, 0x5B, 0x5C)))
-
         cached, docs = self.found.get((target.window, target.pid), (None, ()))
         if cached is node and not check_documents(target.app, docs):
             return "manual"
@@ -336,7 +343,7 @@ class Windows(Platform):
             return "manual"
         if current != box.text:
             return "changed"
-        if ready() and press_paste():
+        if self.ready(target, node) and press_paste():
             end = time.monotonic() + 1.5
             while time.monotonic() < end:
                 current = content(node)

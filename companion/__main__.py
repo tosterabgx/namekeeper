@@ -4,7 +4,7 @@ import sys
 import time
 
 if sys.platform.startswith("linux") and os.environ.get("DISPLAY"):
-    os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
+    os.environ["QT_QPA_PLATFORM"] = "xcb"
 os.environ["QT_NO_GLIB"] = "1"
 
 from PySide6.QtCore import QLockFile, QTimer

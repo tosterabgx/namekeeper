@@ -1,9 +1,11 @@
 import queue
 import sys
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
+from companion.guard import locate, readable
 from companion.platforms.base import Unreadable, same
 
 EVERY = 0.25
@@ -13,6 +15,7 @@ LONGEST = 1.5
 PATIENCE = 4
 REPLY_EVERY = 2.5
 BLINK = 0.4
+FILES_EVERY = 1
 
 
 class Monitor(QThread):
@@ -24,6 +27,11 @@ class Monitor(QThread):
     failed = Signal(object, str, bool, object)
     replaced = Signal(str, int)
     not_undone = Signal()
+    files = Signal(object, list, object)
+    copies = Signal(object, list, int)
+    attached = Signal(str)
+    loose = Signal(object, list, object)
+    not_located = Signal(object, list)
     reply = Signal(bool)
     reply_text = Signal(list)
     enabled = Signal(str)
@@ -41,6 +49,8 @@ class Monitor(QThread):
         self.trouble_since = self.gone_since = None
         self.sent, self.shown = "", None
         self.showing_reply = False
+        self.offered, self.settled, self.files_at = [], set(), 0
+        self.attachments, self.attachments_at = [], 0
 
     def ask(self, name, *args):
         self.commands.put((name, args))
@@ -102,6 +112,7 @@ class Monitor(QThread):
             if self.target and time.monotonic() - self.gone_since > BLINK:
                 self.target = self.box = self.text = self.checked = self.shown = self.trouble_since = self.undo = None
                 self.showing_reply = False
+                self.offered, self.files_at, self.attachments = [], 0, []
                 self.away.emit()
                 self.status.emit("Ready", False)
             return
@@ -115,6 +126,8 @@ class Monitor(QThread):
             self.undo = None
             self.dismissed.clear()
         before = self.place()
+        if time.monotonic() - self.files_at > FILES_EVERY:
+            self.look_for_files()
         try:
             self.box = self.platform.read(target)
         except Unreadable:
@@ -134,6 +147,8 @@ class Monitor(QThread):
         else:
             self.trouble_since = None
             self.check(before)
+        if time.monotonic() - self.attachments_at > FILES_EVERY:
+            self.look_for_attachments()
         if time.monotonic() - self.reply_at > REPLY_EVERY:
             self.look_for_reply()
 
@@ -155,6 +170,30 @@ class Monitor(QThread):
                 self.clean.emit()
         elif self.place() != before:
             self.moved.emit(self.place())
+
+    def look_for_files(self):
+        self.files_at = time.monotonic()
+        try:
+            paths = [p for p in self.platform.clipboard.files() if Path(p).is_file()]
+        except Exception:
+            return
+        if tuple(paths) not in self.settled:
+            self.settled.clear()
+        elif paths:
+            paths = []
+        if all(".redacted" in Path(p).name for p in paths):
+            paths = []
+        if paths != self.offered:
+            self.offered = paths
+            self.files.emit(self.target, paths, self.place())
+
+    def look_for_attachments(self):
+        self.attachments_at = time.monotonic()
+        names = self.platform.attachments(self.target, self.box) if self.box else []
+        names = [n for n in names if ".redacted" not in n]
+        if names != self.attachments:
+            self.attachments = names
+            self.loose.emit(self.target, names, self.place())
 
     def look_for_reply(self):
         self.reply_at = time.monotonic()
@@ -245,6 +284,38 @@ class Monitor(QThread):
             self.dismissed.update(ids)
         else:
             self.not_undone.emit()
+
+    def do_files(self, paths, target=None):
+        self.do_settle(paths)
+        copies = []
+        for path in filter(readable, paths):
+            try:
+                copies.append(self.guard.anonymize_file(path))
+            except Exception as e:
+                print("namekeeper:", type(e).__name__, file=sys.stderr)
+        self.settled.add(tuple(str(c.path) for c in copies))
+        self.copies.emit(target, copies, len(paths) - len(copies))
+
+    def do_locate(self, names, target):
+        places = [locate(name) for name in names]
+        if all(len(found) == 1 for found in places):
+            self.do_files([found[0] for found in places], target)
+        else:
+            self.not_located.emit(target, places[0] if len(names) == 1 else [])
+
+    def do_attach(self, paths, target=None, remove=()):
+        here = target and self.box and (target.pid, target.window) == self.seat
+        removed = all([bool(here) and self.platform.detach(target, self.box, name) for name in remove])
+        done = self.platform.attach(self.target if here else None, self.box, paths)
+        if done and remove:
+            end, names = time.monotonic() + 6, {Path(p).name for p in paths}
+            while not (done := names <= set(self.platform.attachments(target, self.box))) and time.monotonic() < end:
+                time.sleep(0.2)
+        self.attached.emit("kept" if not removed else "done" if done else "manual")
+
+    def do_settle(self, paths):
+        self.settled.add(tuple(paths))
+        self.offered = []
 
     def do_back(self):
         if self.target:
