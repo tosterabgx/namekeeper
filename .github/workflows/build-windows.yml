@@ -40,6 +40,25 @@ jobs:
             if (-not (Test-Path "$internal/$path")) { throw "Missing $path in the bundle" }
           }
 
+      - name: Build the background app
+        run: >
+          pyinstaller --noconfirm --windowed --name PrivacyInspectorBackground --paths .
+          --collect-all spacy
+          --collect-all thinc
+          --collect-all en_core_web_sm
+          --collect-all ru_core_news_sm
+          --collect-all pymorphy3
+          --collect-all pymorphy3_dicts_ru
+          --collect-all pymupdf
+          --collect-all uiautomation
+          --collect-submodules engine
+          companion/__main__.py
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: PrivacyInspectorBackground-windows
+          path: dist/PrivacyInspectorBackground
+
       - uses: actions/upload-artifact@v5
         with:
           name: PrivacyInspector-windows
