@@ -121,11 +121,17 @@ def assign(entities, mapping, scope):
     return pairs
 
 
+NUMBERS = {"PHONE", "CARD", "IBAN", "INN", "SNILS", "KPP", "SSN", "PASSPORT_RU"}
+
+
 def matcher(entries):
     exact = {v: x["placeholder"] for x in entries for v in x["variants"]}
+    numbers = {v for x in entries if x["type"] in NUMBERS for v in x["variants"]}
     pattern = re.compile(
         "|".join(
-            ("(?<!\\w)" if re.match(r"\w", v) else "") + re.escape(v) + ("(?!\\w)" if re.search(r"\w$", v) else "")
+            rf"(?<!\d){re.escape(v)}(?!\d)"
+            if v in numbers
+            else ("(?<!\\w)" if re.match(r"\w", v) else "") + re.escape(v) + ("(?!\\w)" if re.search(r"\w$", v) else "")
             for v in sorted(exact, key=len, reverse=True)
         )
     ) if exact else None
