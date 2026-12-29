@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -16,7 +17,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib
 
 from companion import apps
-from companion.platforms.base import Box, Platform, Target, Unreadable, arrived
+from companion.platforms.base import PICK, Box, Platform, Target, Unreadable, arrived
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -29,6 +30,7 @@ STATE = Atspi.StateType
 INLINE = {"static", "text", "link", "label", "inline"}
 SKIPPED = {"entry", "password text", "push button", "button", "toggle button", "menu", "menu bar", "menu item", "tool bar", "image", "status bar", "combo box"}
 LIMIT = 6000
+PICKERS = {"open file", "open files", "открытие файла", "открытие файлов", "открыть файл", "открыть файлы"}
 
 
 def run(*command, **options):
@@ -70,6 +72,7 @@ class Hyprland:
     def __init__(self):
         base = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid()))
         self.path = base / "hypr" / os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "-") / ".socket.sock"
+        self.events_path = self.path.with_name(".socket2.sock")
 
     def ask(self, request):
         with socket.socket(socket.AF_UNIX) as s:
@@ -91,7 +94,23 @@ class Hyprland:
             self.ask("dispatch movecursor %d %d" % (mouse["x"], mouse["y"]))
 
     def keep_focus(self, xwayland):
-        self.ask('eval hl.window_rule({name="namekeeper",match={class="^namekeeper$"},no_follow_mouse=true,no_initial_focus=true,no_focus=%s})' % str(xwayland).lower())
+        self.ask('eval hl.window_rule({name="namekeeper",match={class="^namekeeper$",title="negative:^%s$"},no_follow_mouse=true,no_initial_focus=true,no_focus=%s})' % (PICK, str(xwayland).lower()))
+
+    def events(self):
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(str(self.events_path))
+            with s.makefile("rb") as lines:
+                for line in lines:
+                    yield line.decode(errors="replace").rstrip("\n").partition(">>")[::2]
+
+    def window(self, address):
+        return next((w for w in json.loads(self.ask("j/clients")) if w["address"] == address), None)
+
+    def close(self, window):
+        answer = self.ask('dispatch hl.dsp.window.close({window="address:%s"})' % window)
+        if answer.strip() != "ok":
+            answer = self.ask("dispatch closewindow address:" + window)
+        return answer.strip() == "ok"
 
     def active(self):
         return json.loads(self.ask("j/activewindow") or "{}")
@@ -156,6 +175,13 @@ class WaylandClipboard:
         if run("wl-copy", "-t", "text/uri-list", input=uris.encode()).returncode:
             raise OSError("wl-copy")
 
+    def empty(self):
+        return not subprocess.run(["wl-paste", "-l"], capture_output=True, timeout=3).stdout.strip()
+
+    def clear(self):
+        if run("wl-copy", "--clear").returncode:
+            raise OSError("wl-copy")
+
     def set(self, text):
         if run("wl-copy", "--sensitive", input=text.encode()).returncode:
             raise OSError("wl-copy")
@@ -170,6 +196,8 @@ class WaylandClipboard:
 
 
 class Linux(Platform):
+    holds_files = True
+
     def __init__(self, clipboard):
         self.wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
         self.hyprland = Hyprland() if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") else None
@@ -202,6 +230,15 @@ class Linux(Platform):
         if self.hyprland:
             self.hyprland.go(target.window)
 
+    def raise_dialog(self):
+        if self.hyprland:
+            try:
+                window = next((w for w in json.loads(self.hyprland.ask("j/clients")) if w["pid"] == os.getpid() and w["title"] == PICK), None)
+                if window:
+                    self.hyprland.go(window["address"])
+            except (OSError, ValueError):
+                pass
+
     def pressed(self):
         last = self.last
         if self.hyprland and last:
@@ -219,7 +256,7 @@ class Linux(Platform):
             if app and window["xwayland"] != self.over_xwayland:
                 self.over_xwayland = window["xwayland"]
                 self.hyprland.keep_focus(self.over_xwayland)
-            return Target(app, window["pid"], window["address"], (*window["at"], *window["size"])) if app else None
+            return self.target(window)
         for root in children(Atspi.get_desktop(0)):
             try:
                 own = root.get_process_id() == os.getpid()
@@ -238,6 +275,34 @@ class Linux(Platform):
             except GLib.Error:
                 continue
         return None
+
+    def target(self, window):
+        app = self.app_of(window.get("pid", 0))
+        return Target(app, window["pid"], window["address"], (*window["at"], *window["size"])) if app else None
+
+    def watch_pickers(self, wanted, opened):
+        if self.hyprland:
+            threading.Thread(target=self.follow_pickers, args=(wanted, opened), daemon=True).start()
+
+    def follow_pickers(self, wanted, opened):
+        while True:
+            try:
+                front = self.target(self.hyprland.active())
+                for name, data in self.hyprland.events():
+                    if name == "activewindowv2" and data:
+                        window = self.hyprland.window("0x" + data)
+                        if window and window["pid"] != os.getpid() and "portal" not in window["class"].lower():
+                            front = self.target(window)
+                    elif name == "openwindow" and data.split(",", 3)[-1].strip().lower() in PICKERS:
+                        window = self.hyprland.window("0x" + data.split(",", 1)[0])
+                        if not window:
+                            continue
+                        portal = "portal" in window["class"].lower()
+                        if front and (portal or window["pid"] == front.pid) and wanted(front) and self.hyprland.close(window["address"]):
+                            opened(front)
+            except Exception as e:
+                print("namekeeper: file dialogs:", type(e).__name__, file=sys.stderr)
+            time.sleep(1)
 
     def root(self, pid):
         for root in children(Atspi.get_desktop(0)):

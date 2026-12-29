@@ -10,8 +10,10 @@ from PySide6.QtGui import QAction, QColor, QDesktopServices, QGuiApplication, QI
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget
 
 from companion.guard import readable
+from companion.platforms.base import PICK
 
 NAME = "namekeeper"
+HELD = "It was taken off the clipboard, so pasting won't attach it. It comes back when you leave this app."
 ACCENT, WARNING, GOOD = "#5b5bd6", "#c2570c", "#18794e"
 LIST_HEIGHT = 190
 MARGIN = 6
@@ -115,6 +117,12 @@ class Clipboard(QObject):
         data = QMimeData()
         if name == "text":
             return board.text()
+        if name == "empty":
+            source = board.mimeData()
+            return not (source and source.formats())
+        if name == "clear":
+            board.clear()
+            return
         if name == "files":
             source = board.mimeData()
             return [url.toLocalFile() for url in source.urls() if url.isLocalFile()] if source and source.hasUrls() else []
@@ -137,6 +145,12 @@ class Clipboard(QObject):
 
     def text(self):
         return self._ask("text")
+
+    def empty(self):
+        return self._ask("empty")
+
+    def clear(self):
+        self._ask("clear")
 
     def set(self, text):
         self._ask("set", text)
@@ -317,6 +331,7 @@ class Companion(QObject):
 
         self.files, self.copies, self.keep, self.file_target = [], [], False, None
         self.loose, self.swap, self.dialog, self.about_text = [], [], None, False
+        self.originals, self.picked, self.sent_originals, self.folder = [], False, False, Path.home()
 
         self.menu = QMenu()
         self.state = QAction("Starting…", enabled=False)
@@ -347,6 +362,7 @@ class Companion(QObject):
         monitor.not_undone.connect(self.on_not_undone)
         monitor.files.connect(self.on_files)
         monitor.copies.connect(self.on_copies)
+        monitor.picker.connect(self.on_picker)
         monitor.loose.connect(self.on_loose)
         monitor.not_located.connect(self.on_not_located)
         monitor.attached.connect(self.on_attached)
@@ -379,12 +395,29 @@ class Companion(QObject):
         self.target, self.findings, self.popup.place, self.popup.window_place = target, findings, place, target.rect
         self.draw()
 
-    def pick_file(self, _=False, target=None):
-        self.dialog = QFileDialog(None, "Choose files to anonymize", str(Path.home()), "Documents (*.txt *.docx *.pdf)")
+    def pick_file(self, _=False, target=None, instead=False):
+        kinds = "Documents (*.txt *.docx *.pdf)"
+        self.dialog = QFileDialog(None, PICK, str(self.folder), f"All files (*);;{kinds}" if instead else kinds)
         self.dialog.setFileMode(QFileDialog.ExistingFiles)
         self.dialog.setOption(QFileDialog.DontUseNativeDialog, sys.platform.startswith("linux"))
-        self.dialog.filesSelected.connect(lambda paths: self.start_files(paths, target))
+        self.dialog.filesSelected.connect(lambda paths: self.on_picked(paths, target, instead))
         self.dialog.open()
+        QTimer.singleShot(150, lambda: self.system and self.system.raise_dialog())
+
+    def on_picker(self, target):
+        if self.dialog and self.dialog.isVisible():
+            self.dialog.raise_()
+            return
+        self.pick_file(target=target, instead=True)
+
+    def on_picked(self, paths, target, instead):
+        self.folder = Path(paths[0]).parent
+        if any(map(readable, paths)) or not instead:
+            self.start_files(paths, target)
+            self.keep = self.keep or instead
+            return
+        self.files, self.copies, self.file_target, self.keep, self.picked = paths, [], target, True, True
+        self.offer_files()
 
     def on_loose(self, target, names, place):
         self.loose, self.file_target = names, target
@@ -400,7 +433,7 @@ class Companion(QObject):
         title = "This file isn't anonymized" if n == 1 else f"{n} files aren't anonymized"
         if any(map(readable, self.loose)):
             buttons = [("Anonymize it" if n == 1 else "Anonymize them", True, self.start_swap)]
-            note = "Don't send it yet." if n == 1 else "Don't send them yet."
+            note = "Don't send it yet. It may already have been uploaded." if n == 1 else "Don't send them yet. They may already have been uploaded."
         else:
             buttons, note = [], "It can't be checked. Only .txt, .docx and .pdf files can be anonymized."
         self.popup.fill(title, WARNING, [*buttons, ("✕", False, self.close_loose)], note=f"{name}\n{note}" if n == 1 else note)
@@ -428,6 +461,9 @@ class Companion(QObject):
         self.popup.fill("Which file is it?", ACCENT, [("Choose it", True, lambda: self.pick_file(target=target)), ("✕", False, self.close_files)], note="It wasn't found on this computer.")
 
     def on_files(self, target, paths, place):
+        if not paths and (self.picked or self.keep):
+            return
+        self.picked = False
         self.files, self.copies = paths, []
         self.file_target = target
         if not self.findings and not self.popup.timer.isActive():
@@ -440,19 +476,37 @@ class Companion(QObject):
             self.popup.fill(
                 "You copied a file" if n == 1 else f"You copied {n} files",
                 ACCENT,
-                [("Anonymize it" if n == 1 else "Anonymize them", True, lambda: self.start_files(self.files, self.file_target)), ("✕", False, self.close_files)],
-                note="Files aren't checked when you attach them. Attach an anonymized copy instead.",
+                [("Anonymize it" if n == 1 else "Anonymize them", True, lambda: self.start_files(self.files, self.file_target)), *self.original_button(self.files), ("✕", False, self.close_files)],
+                note=HELD if self.holding() else "Files aren't checked when you attach them. Attach an anonymized copy instead.",
             )
         else:
-            self.popup.fill("The copied file can't be checked", WARNING, [("✕", False, self.close_files)], note="Only .txt, .docx and .pdf files can be anonymized.")
+            note = "Only .txt, .docx and .pdf files can be anonymized."
+            if self.holding() and not self.picked:
+                note += "\n" + HELD
+            title = "This file can't be checked" if self.picked else "The copied file can't be checked"
+            self.popup.fill(title, WARNING, [*self.original_button(self.files), ("✕", False, self.close_files)], note=note)
+
+    def holding(self):
+        return bool(self.system and self.system.holds_files)
+
+    def original_button(self, paths):
+        if not paths or not self.file_target or not self.holding():
+            return []
+        return [("Attach original" if len(paths) == 1 else "Attach originals", False, lambda: self.attach_originals(paths))]
+
+    def attach_originals(self, paths):
+        self.monitor.ask("attach_originals", paths, self.file_target)
+        self.files, self.originals, self.picked, self.sent_originals = [], [], False, True
 
     def close_files(self):
         self.monitor.ask("settle", self.files)
         self.files, self.copies, self.keep, self.swap = [], [], False, []
+        self.originals, self.picked = [], False
         self.offer_reply()
 
     def start_files(self, paths, target):
-        self.files, self.keep = [], target is None or bool(self.swap)
+        self.originals = [] if self.swap else paths
+        self.files, self.keep, self.picked = [], target is None or bool(self.swap), False
         self.popup.fill("Anonymizing…", ACCENT, note="This can take a moment.")
         self.monitor.ask("files", paths, target)
 
@@ -462,7 +516,7 @@ class Companion(QObject):
 
     def offer_copies(self, failed=0):
         if not self.copies:
-            self.popup.fill("Not anonymized", WARNING, [("✕", False, self.close_files)], note="The file can't be read. It may be a scan, damaged or locked with a password.")
+            self.popup.fill("Not anonymized", WARNING, [*self.original_button(self.originals), ("✕", False, self.close_files)], note="The file can't be read. It may be a scan, damaged or locked with a password.")
             return
         count, left, pictures = (sum(getattr(c, k) for c in self.copies) for k in ("count", "left", "images"))
         notes = [f"Saved as {', '.join(c.path.name for c in self.copies)}"]
@@ -490,12 +544,14 @@ class Companion(QObject):
 
     def on_attached(self, result):
         self.keep, self.about_text = result == "manual", False
+        original, self.sent_originals = self.sent_originals, False
         if result == "done":
-            self.popup.fill("Copy attached", GOOD, note="Check that it shows up in the chat, then send it yourself.", seconds=6)
+            note = "It isn't anonymized." if original else "Check that it shows up in the chat, then send it yourself."
+            self.popup.fill("Original attached" if original else "Copy attached", WARNING if original else GOOD, note=note, seconds=6)
         elif result == "kept":
             self.popup.fill("Remove the original file", WARNING, [("OK", True, self.close_files)], note="It is still attached. Remove it before you send the message.")
         else:
-            self.popup.fill("The copy is on the clipboard", ACCENT, [("✕", False, self.close_files)], note="Click the message box and press " + ("⌘V." if sys.platform == "darwin" else "Ctrl+V."))
+            self.popup.fill("The original is on the clipboard" if original else "The copy is on the clipboard", ACCENT, [("✕", False, self.close_files)], note="Click the message box and press " + ("⌘V." if sys.platform == "darwin" else "Ctrl+V."))
 
     def draw(self):
         n = len(self.findings)
@@ -542,7 +598,7 @@ class Companion(QObject):
 
     def on_away(self):
         self.findings, self.open, self.has_reply = [], False, False
-        self.files, self.loose = [], []
+        self.files, self.loose = self.files if self.picked else [], []
         if self.keep:
             return
         self.copies = []

@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 
 
+PICK = "Choose files to anonymize"
+
+
 class Unreadable(Exception):
     pass
 
@@ -29,6 +32,8 @@ def arrived(now, text):
 
 
 class Platform:
+    holds_files = False
+
     def __init__(self, clipboard):
         self.clipboard = clipboard
 
@@ -72,6 +77,12 @@ class Platform:
         if result != "manual" or not leave:
             self.give_back(saved, text)
         return result
+
+    def raise_dialog(self):
+        pass
+
+    def watch_pickers(self, wanted, opened):
+        pass
 
     def attachments(self, target, box):
         return []
