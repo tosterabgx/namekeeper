@@ -18,8 +18,8 @@ from companion.platforms.base import Box, Platform, Target, Unreadable, arrived
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-UNIT = CONFIG / "systemd" / "user" / "privacyinspector.service"
-DESKTOP = CONFIG / "autostart" / "privacyinspector.desktop"
+UNIT = CONFIG / "systemd" / "user" / "namekeeper.service"
+DESKTOP = CONFIG / "autostart" / "namekeeper.desktop"
 FLAG = "--force-renderer-accessibility"
 CHILD = "\ufffc"
 STATE = Atspi.StateType
@@ -88,7 +88,7 @@ class Hyprland:
             self.ask("dispatch movecursor %d %d" % (mouse["x"], mouse["y"]))
 
     def keep_focus(self, xwayland):
-        self.ask('eval hl.window_rule({name="privacyinspector",match={class="^PrivacyInspector$"},no_follow_mouse=true,no_initial_focus=true,no_focus=%s})' % str(xwayland).lower())
+        self.ask('eval hl.window_rule({name="namekeeper",match={class="^namekeeper$"},no_follow_mouse=true,no_initial_focus=true,no_focus=%s})' % str(xwayland).lower())
 
     def active(self):
         return json.loads(self.ask("j/activewindow") or "{}")
@@ -405,11 +405,11 @@ class Linux(Platform):
         path.parent.mkdir(parents=True, exist_ok=True)
         if active:
             path.write_text(
-                "[Unit]\nDescription=PrivacyInspector\nPartOf=graphical-session.target\nAfter=graphical-session.target\n\n"
+                "[Unit]\nDescription=namekeeper\nPartOf=graphical-session.target\nAfter=graphical-session.target\n\n"
                 f'[Service]\nWorkingDirectory={ROOT}\nExecStart="{sys.executable}" -m companion\nRestart=on-failure\nRestartSec=3\n\n'
                 "[Install]\nWantedBy=graphical-session.target\n"
             )
             run("systemctl", "--user", "daemon-reload")
             run("systemctl", "--user", "enable", UNIT.name)
         else:
-            path.write_text(f'[Desktop Entry]\nType=Application\nName=PrivacyInspector\nPath={ROOT}\nExec="{sys.executable}" -m companion\n')
+            path.write_text(f'[Desktop Entry]\nType=Application\nName=namekeeper\nPath={ROOT}\nExec="{sys.executable}" -m companion\n')

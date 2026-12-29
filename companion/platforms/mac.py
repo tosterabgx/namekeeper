@@ -13,7 +13,7 @@ from companion import apps
 from companion.platforms.base import Box, Platform, Target, Unreadable, arrived
 
 ROOT = Path(__file__).resolve().parents[2]
-AGENT = Path.home() / "Library/LaunchAgents/com.privacyinspector.companion.plist"
+AGENT = Path.home() / "Library/LaunchAgents/com.namekeeper.companion.plist"
 LIMIT = 6000
 INLINE = {"AXStaticText", "AXLink", "AXInlineTextBox"}
 SKIPPED = {"AXTextField", "AXTextArea", "AXButton", "AXPopUpButton", "AXMenu",
@@ -260,7 +260,7 @@ class Mac(Platform):
 
     def enable(self, app):
         AX.AXIsProcessTrustedWithOptions({AX.kAXTrustedCheckOptionPrompt: True})
-        return "Allow PrivacyInspector under System Settings > Privacy & Security > Accessibility."
+        return "Allow namekeeper under System Settings > Privacy & Security > Accessibility."
 
     def autostart(self):
         return AGENT.exists()

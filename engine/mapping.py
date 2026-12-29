@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 DATA_DIR = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-VAULT = Path(DATA_DIR) / "PrivacyInspector" / "vault.json"
+VAULT = Path(DATA_DIR) / "namekeeper" / "vault.json"
 
 
 def new():

@@ -140,6 +140,6 @@ class Api:
 if __name__ == "__main__":
     api = Api()
     url = (Path(__file__).parent / "index.html").resolve().as_uri()
-    api._window = webview.create_window("PrivacyInspector", url=url, js_api=api, width=1200, height=760, min_size=(800, 500))
+    api._window = webview.create_window("namekeeper", url=url, js_api=api, width=1200, height=760, min_size=(800, 500))
     api._window.events.loaded += api._listen_for_drops
     webview.start(ner.load)

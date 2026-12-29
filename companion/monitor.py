@@ -55,9 +55,9 @@ class Monitor(QThread):
             self.guard.load()
             self.platform = self.make_platform()
         except Exception as e:
-            print("PrivacyInspector could not start:", type(e).__name__, file=sys.stderr)
-            self.status.emit("Not checking: PrivacyInspector could not start", True)
-            self.failed.emit(None, "PrivacyInspector could not start. Your messages are not checked.", False, None)
+            print("namekeeper could not start:", type(e).__name__, file=sys.stderr)
+            self.status.emit("Not checking: namekeeper could not start", True)
+            self.failed.emit(None, "namekeeper could not start. Your messages are not checked.", False, None)
             return
         self.status.emit("Ready", False)
         try:
@@ -78,7 +78,7 @@ class Monitor(QThread):
                 elif not self.paused:
                     self.look()
             except Exception as e:
-                print("PrivacyInspector:", type(e).__name__, file=sys.stderr)
+                print("namekeeper:", type(e).__name__, file=sys.stderr)
                 self.trouble("This message could not be checked.")
 
     def place(self):
@@ -187,7 +187,7 @@ class Monitor(QThread):
         try:
             result, count = self.anonymize()
         except Exception as e:
-            print("PrivacyInspector:", type(e).__name__, file=sys.stderr)
+            print("namekeeper:", type(e).__name__, file=sys.stderr)
             result = "error"
         if result != "done":
             self.checked = None if result == "changed" else self.checked
@@ -239,7 +239,7 @@ class Monitor(QThread):
             box = self.platform.read(self.target)
             done = box and box.text == new and self.platform.replace(self.target, box, old, leave=False) == "done"
         except Exception as e:
-            print("PrivacyInspector:", type(e).__name__, file=sys.stderr)
+            print("namekeeper:", type(e).__name__, file=sys.stderr)
             done = False
         if done:
             self.dismissed.update(ids)

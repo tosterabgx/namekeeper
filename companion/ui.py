@@ -8,7 +8,7 @@ from PySide6.QtCore import QMimeData, QObject, QPoint, QRect, Qt, QThread, QTime
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget
 
-NAME = "PrivacyInspector"
+NAME = "namekeeper"
 ACCENT, WARNING, GOOD = "#5b5bd6", "#c2570c", "#18794e"
 LIST_HEIGHT = 190
 MARGIN = 6

@@ -20,7 +20,7 @@ jobs:
 
       - name: Build
         run: >
-          pyinstaller --noconfirm --windowed --name PrivacyInspector --paths .
+          pyinstaller --noconfirm --windowed --name namekeeper --paths .
           --add-data "app/index.html;."
           --add-data "app/vendor;vendor"
           --collect-all spacy
@@ -35,14 +35,14 @@ jobs:
 
       - name: Check the bundle has its data files
         run: |
-          $internal = "dist/PrivacyInspector/_internal"
+          $internal = "dist/namekeeper/_internal"
           foreach ($path in "index.html", "vendor/docx-preview.min.js", "en_core_web_sm", "ru_core_news_sm", "pymorphy3_dicts_ru") {
             if (-not (Test-Path "$internal/$path")) { throw "Missing $path in the bundle" }
           }
 
       - name: Build the background app
         run: >
-          pyinstaller --noconfirm --windowed --name PrivacyInspectorBackground --paths .
+          pyinstaller --noconfirm --windowed --name namekeeper-background --paths .
           --collect-all spacy
           --collect-all thinc
           --collect-all en_core_web_sm
@@ -56,10 +56,10 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
-          name: PrivacyInspectorBackground-windows
-          path: dist/PrivacyInspectorBackground
+          name: namekeeper-background-windows
+          path: dist/namekeeper-background
 
       - uses: actions/upload-artifact@v5
         with:
-          name: PrivacyInspector-windows
-          path: dist/PrivacyInspector
+          name: namekeeper-windows
+          path: dist/namekeeper

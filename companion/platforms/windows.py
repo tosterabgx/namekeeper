@@ -16,7 +16,7 @@ from companion.platforms.base import Box, Platform, Target, Unreadable, arrived
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
-NAME = "PrivacyInspector"
+NAME = "namekeeper"
 LIMIT = 6000
 ERRORS = (COMError, OSError, LookupError)
 EDITORS = {"EditControl", "DocumentControl", "GroupControl"}
