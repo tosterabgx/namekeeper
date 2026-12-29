@@ -57,8 +57,10 @@ def redact_file(src, dst, mapping):
             for name in z.namelist():
                 if name.endswith(".xml"):
                     values.extend(etree.fromstring(z.read(name), docx.PARSER).itertext())
-    found = placeholders.matcher(scope)("\n".join(values))
-    return scope, list(dict.fromkeys(placeholder for _, _, placeholder, _ in found))
+    result = "\n".join(values)
+    found = [placeholder for _, _, placeholder, _ in placeholders.matcher(scope)(result)]
+    found += [x["placeholder"] for x in scope if any(len(v) >= placeholders.STEM and v in result for v in x["variants"])]
+    return scope, list(dict.fromkeys(found))
 
 
 def restore_file(src, dst, mapping):

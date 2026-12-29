@@ -121,6 +121,10 @@ def assign(entities, mapping, scope):
     return pairs
 
 
+START = r"(?:(?<!\w)|(?<=[a-zа-яё])(?=[A-ZА-ЯЁ]))"
+END = r"(?:(?!\w)|(?<=[a-zа-яё])(?=[A-ZА-ЯЁ]))"
+STEM = 5
+LONG = 9
 NUMBERS = {"PHONE", "CARD", "IBAN", "INN", "SNILS", "KPP", "SSN", "PASSPORT_RU"}
 
 
@@ -129,12 +133,14 @@ def matcher(entries):
     numbers = {v for x in entries if x["type"] in NUMBERS for v in x["variants"]}
     pattern = re.compile(
         "|".join(
-            rf"(?<!\d){re.escape(v)}(?!\d)"
+            (re.escape(v) if len(v) >= LONG else rf"(?<!\d){re.escape(v)}(?!\d)")
             if v in numbers
-            else ("(?<!\\w)" if re.match(r"\w", v) else "") + re.escape(v) + ("(?!\\w)" if re.search(r"\w$", v) else "")
+            else (START if re.match(r"\w", v) else "") + re.escape(v) + (END if re.search(r"\w$", v) else "")
             for v in sorted(exact, key=len, reverse=True)
         )
     ) if exact else None
+    places = {v: x["placeholder"] for x in entries if x["type"] == "LOCATION" for v in x["variants"] if len(v) >= STEM and v[-1].isalpha()}
+    derived = re.compile(rf"(?<!\w)({'|'.join(map(re.escape, sorted(places, key=len, reverse=True)))})[^\W\d_]+") if places else None
     forms = {x["normalized"]: x["placeholder"] for x in entries if x["type"] in ("PERSON", "LOCATION")}
     owners = {}
     for x in entries:
@@ -149,6 +155,7 @@ def matcher(entries):
 
     def make_edits(value):
         spans = [(m.start(), m.end(), exact[m.group()]) for m in pattern.finditer(value)] if pattern else []
+        spans += [(m.start(), m.end(), places[m.group(1)]) for m in derived.finditer(value)] if derived else []
         words = list(WORDS.finditer(value)) if forms else []
         lemmas = [lemma(w.group()) for w in words]
         for i, w in enumerate(words):

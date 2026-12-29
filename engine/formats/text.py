@@ -5,7 +5,7 @@ from engine.edits import apply
 
 
 def read(path):
-    data = Path(path).read_bytes()
+    data = path.getvalue() if hasattr(path, "getvalue") else Path(path).read_bytes()
     if data.startswith(codecs.BOM_UTF8):
         return data[len(codecs.BOM_UTF8) :].decode("utf-8"), "utf-8-sig"
     for encoding in ("utf-8", "cp1251"):

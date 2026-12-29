@@ -59,16 +59,16 @@ def card_ok(s):
 
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-CARD_RE = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
+CARD_RE = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9 ]{11,40}")
 INN_PAIR_RE = re.compile(r"\b(?P<value>\d{12}|\d{10})/\d{4}[\dA-Z]{2}\d{3}\b")
 PHONE_LABEL = re.compile(r"(?:тел|телефон|моб|факс|phone|tel|fax|mobile)\.?[\s:№]*$", re.IGNORECASE)
 CODE_BEFORE = re.compile(r"(?:\b(?:арт|артикул|art|код|code|sku)|[№#])\.?[ \t]*$", re.IGNORECASE)
-INN_LABEL_RE = re.compile(r"\b(?:ИНН|INN)\b[^\d]{0,30}?(?P<value>\d{12}|\d{10})\b")
+INN_LABEL_RE = re.compile(r"\b(?:ИНН|INN)(?![^\W\d_])[^\d]{0,30}?(?P<value>\d{12}|\d{10})(?!\d)")
 CITY_RE = re.compile(r"(?<!\b\d{4})(?<!\b\d{4} )\b(?:[гГ]\.|гор\.|город)[ \t]*(?P<value>[А-ЯЁ][а-яё]+(?:-[А-ЯЁа-яё][а-яё]+)*)")
 SNILS_RE = re.compile(r"\b(?:\d{3}-\d{3}-\d{3}[ -]\d{2}|\d{11})\b")
 PASSPORT_RU_RE = re.compile(r"\b\d{2} ?\d{2} \d{6}\b")
-SSN_RE = re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b")
+SSN_RE = re.compile(r"(?<![\d-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\d-])")
 KPP_PAIR_RE = re.compile(r"\b\d{10}/(?P<value>\d{4}[\dA-Z]{2}\d{3})\b")
 KPP_LABEL_RE = re.compile(r"КПП[\s:№]*(?P<value>\d{4}[\dA-Z]{2}\d{3})\b")
 ORG_RE = re.compile(
