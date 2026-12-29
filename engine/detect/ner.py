@@ -26,6 +26,7 @@ NOT_SURNAME = {"ADJF", "ADJS", "PRTF", "PRTS", "VERB", "INFN", "PREP", "CONJ", "
 WORD_BEFORE = re.compile(r"([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)[ \t]+$")
 NEXT_CAPITALIZED = re.compile(r"[ \t]+[A-Z0-9]")
 INITIALS_END = re.compile(r"\S+(?:[ \t]+\S+)*?[ \t]+(?:[A-ZА-ЯЁ]\.[ \t-]?)*[A-ZА-ЯЁ]\.(?=\s|$)")
+SMALL_WORD_END = re.compile(r"[\s-]+([а-яё]+)$")
 WORD_AFTER = re.compile(r"^[ \t]+([А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)")
 
 
@@ -67,6 +68,8 @@ def detect(text):
                         end -= 1
                     if type_ == "PERSON" and (initials := INITIALS_END.match(chunk[start:end])):
                         end = start + initials.end()
+                    while type_ == "LOCATION" and (tail := SMALL_WORD_END.search(chunk[start:end])) and MORPH.parse(tail.group(1))[0].tag.POS in ("CONJ", "PREP", "PRCL"):
+                        end = start + tail.start()
                     value = chunk[start:end]
                     if len(value) < 3 or not any(c.isupper() for c in value) or any(c.isdigit() for c in value):
                         continue

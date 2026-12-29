@@ -26,7 +26,7 @@ def detect(value):
 def redactor(values, mapping):
     scope = []
     for value in values:
-        placeholders.assign(detect(value), mapping, scope)
+        placeholders.assign(detect(value), mapping, scope, isinstance(value, Scanned))
     return placeholders.matcher(scope), scope
 
 
@@ -49,7 +49,7 @@ def scans(path):
 
 def segments(fmt, path):
     found = []
-    fmt.transform(path, io.BytesIO(), lambda value: found.append(value) or [], redact=True)
+    fmt.transform(path, None if fmt is pdf else io.BytesIO(), lambda value: found.append(value) or [], redact=True)
     return found
 
 

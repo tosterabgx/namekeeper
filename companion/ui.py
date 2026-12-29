@@ -525,7 +525,7 @@ class Companion(QObject):
         if pictures:
             notes.append(f"{pictures} picture{'s are' if pictures > 1 else ' is'} not checked: text in {'them' if pictures > 1 else 'it'} stays visible.")
         if scans:
-            notes.append(f"{scans} scanned page{'s' * (scans != 1)} read. Some values can be missed, and stamps, signatures and handwriting stay visible.")
+            notes.append(f"{scans} scanned page{'s' * (scans != 1)} read. Coloured stamps and signatures were removed. Some values, black stamps and handwriting can stay visible.")
         if failed:
             notes.append(f"{failed} file{'s' if failed > 1 else ''} could not be anonymized and {'are' if failed > 1 else 'is'} left out.")
         risky = bool(left or pictures or scans or failed)

@@ -79,7 +79,13 @@ def normalize(entity):
     return "".join(groups)
 
 
-def assign(entities, mapping, scope):
+def _misread(name, other):
+    (surname, *rest), (known, *names) = name.split(), other.split()
+    close = min(len(surname), len(known)) >= 5 and abs(len(surname) - len(known)) <= 2 and sum(a != b for a, b in zip(surname[:-1], known[:-1])) == 1
+    return close and bool(rest) and len(rest) == len(names) and all(a[0] == b[0] for a, b in zip(rest, names))
+
+
+def assign(entities, mapping, scope, scanned=False):
     index = {(x["type"], x["normalized"]): x for x in mapping["entities"]}
     counters = {}
     for x in mapping["entities"]:
@@ -102,6 +108,8 @@ def assign(entities, mapping, scope):
                     for w in words
                 )
             ]
+            if not fuller and scanned:
+                fuller = [x for x in scope if x["type"] == "PERSON" and x["normalized"] and _misread(key[1], x["normalized"])]
             if len(fuller) == 1:
                 entry = fuller[0]
         if entry is None:

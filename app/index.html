@@ -820,7 +820,7 @@
         parts.push(`${result.images} ${result.images === 1 ? "picture isn't" : "pictures aren't"} checked, so text in stamps, signatures or scans stays visible`);
       }
       if (result.scans) {
-        parts.push(`${result.scans} scanned ${result.scans === 1 ? "page was" : "pages were"} read, but some values can be missed. Check the result: stamps, signatures and handwriting stay visible`);
+        parts.push(`${result.scans} scanned ${result.scans === 1 ? "page was" : "pages were"} read, but some values can be missed. Coloured stamps and signatures were removed, but black ones and handwriting can stay visible. Check the result`);
       }
       return parts.join(". ");
     }
